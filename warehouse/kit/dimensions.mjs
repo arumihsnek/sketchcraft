@@ -26,3 +26,16 @@ export const STAIR = { rise: 0.18, run: 0.28, width: 0.9 }; // a comfortable fli
 export const HANDRAIL_HEIGHT = 0.9; // above the tread nosings
 export const GUARD_HEIGHT = 1.07; // 42 in: the guard on a deck, balcony or landing
 export const BALUSTER_GAP = 0.1; // a 4 in sphere may not pass between balusters
+/** actual (dressed) lumber sections [thickness, width] in metres, by nominal name: a 2x4 is really 1.5 x 3.5 in */
+export const LUMBER = Object.freeze({ "2x4": [0.038, 0.089], "2x6": [0.038, 0.14], "2x8": [0.038, 0.184], "2x10": [0.038, 0.235], "2x12": [0.038, 0.286], "4x4": [0.089, 0.089], "4x6": [0.089, 0.14], "6x6": [0.14, 0.14] });
+export const STUD_SPACING = 0.406; // 16 in on centre: the standard wall stud and floor joist pitch
+export const STUD_LENGTH = 2.34; // a precut 92 5/8 in stud, which three plates (one under, two over) bring to just over 8 ft
+export const PLATE = LUMBER["2x4"][0]; // thickness of one plate
+export const WALL_PLATES = 3; // one bottom plate and a doubled top plate
+export const SHEET = [1.22, 2.44]; // a 4 x 8 ft sheet of plywood, OSB or drywall
+/** the proportions of a classical column as multiples of D, the shaft's width at its foot: sizes are widths, h are heights */
+export const ORDER = Object.freeze({
+  plinth: { size: 1.3, h: 0.2 }, torus: { size: 1.12, h: 0.15 }, neck: { size: 0.84, h: 0.08 },
+  echinus: { size: 1.2, h: 0.2 }, abacus: { size: 1.3, h: 0.12 }, shaftTop: 0.84,
+});
+export const WIDEST_RATIO = 1.3; // the plinth and the abacus are the widest parts

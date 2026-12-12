@@ -21,10 +21,14 @@ Models are organised **category > pack > model**, after SketchUp's 3D Warehouse:
 | Architecture | Doors and windows | interior door, exterior door with sidelights, sliding patio door, French doors, barn door, garage door, double-hung window, casement window, picture window, sliding window |
 | Architecture | Stairs and railings | straight stair, L-shaped stair with landing, spiral stair, open-riser stair, handrail section, baluster railing, glass railing, cable railing, deck stairs, ladder |
 | Landscape | Backyard | picnic table, patio table, patio chair, Adirondack chair, raised garden bed, gas grill, fence panel, garden gate, planter, garden shed, fire pit |
+| Architecture | Columns and trim | round column, pilaster, square column, craftsman column on a stone pier, baseboard, crown molding, door casing, wainscot panel, corbel, fireplace mantel, pediment |
+| Architecture | Roof parts | gable roof, hip roof, shed roof, dormer, chimney, roof truss, gutter and downspout, skylight, cupola, roof eave detail |
+| Construction | Framing | stud wall, door rough opening, window rough opening, wall corner, floor joist section, I-joist floor, rafter frame, stair stringer, deck frame, sill and rim detail |
+| Construction | Site | frame scaffold, concrete barrier, temporary fence, roll-off dumpster, portable toilet, road barricade, site office trailer, rebar mat, pallet of concrete blocks, lumber bundle |
 
 Every model has variants (a 2 m and a 3 m shelter, a single and a double vanity). Real-world sizes, in metres: Z is up and the
 front faces -Y. Each model builds at the origin as **one top-level group** named after the model, with a sub-group per part.
-Wall-mounted things (mirror, towel bar, medicine cabinet, wall toilet paper holder, upper cabinet, range hood, picture, clock, curtains, wall shelf, pegboard, lumber rack, wall cabinet box, handrail section, ladder, barn door's rail) have their back on the plane y = 0.
+Wall-mounted things (mirror, towel bar, medicine cabinet, wall toilet paper holder, upper cabinet, range hood, picture, clock, curtains, wall shelf, pegboard, lumber rack, wall cabinet box, handrail section, ladder, barn door's rail, pilaster, baseboard, crown molding, door casing, wainscot panel, corbel, mantel, pediment) have their back on the plane y = 0.
 Doors and windows are wall-ready units: centred on x = 0 and y = 0 (the wall's thickness), standing on z = 0 (raise a window to its sill height), the front facing -Y; a door unit's size is its frame with casing, a window's is its frame with the inside stool projecting at the front. Stairs climb toward +Y from the first riser at y = 0. Joinery samples show each joint exploded: the two boards are pulled apart along the direction the joint assembles.
 
 ## What a recipe is

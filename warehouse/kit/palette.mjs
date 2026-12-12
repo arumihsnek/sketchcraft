@@ -37,5 +37,9 @@ export const PALETTE = Object.freeze({
   hardboard: { color: [0.5, 0.36, 0.22], roughness: 0.85 },
   glazeBlue: { color: [0.18, 0.38, 0.55], roughness: 0.2 },
   display: { color: [0.06, 0.1, 0.16], roughness: 0.1, emission: 0.25 },
+  shingle: { color: [0.22, 0.22, 0.24], roughness: 0.95 },
+  brick: { color: [0.58, 0.27, 0.2], roughness: 0.9 },
+  copper: { color: [0.72, 0.45, 0.2], roughness: 0.35, metalness: 1 },
+  safetyYellow: { color: [0.95, 0.78, 0.1], roughness: 0.5 },
   mirror: { color: [0.82, 0.9, 0.95], roughness: 0.03, metalness: 0.9 },
 });
