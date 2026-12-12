@@ -103,6 +103,9 @@ export interface MenuCtx {
   /** View › Four Views: Top, Perspective, Front and Right side by side */
   fourViews: boolean;
   toggleFourViews: () => void;
+  /** Window › Scratchpad (#686): the drawing panel beside the model */
+  scratchpad: boolean;
+  toggleScratchpad: () => void;
   // panels, layout
   workspaceTo: (id: string) => void;
   showTab: (tab: "outliner" | "library" | "views") => void;
@@ -301,6 +304,7 @@ export function buildMenuActions(c: MenuCtx): Record<string, MenuAction> {
   add("win.library", () => c.showTab("library"), c.leftTabs.includes("library"));
   add("win.views", () => c.showTab("views"), c.leftTabs.includes("views"));
   add("win.info", c.showRightPanel);
+  add("win.scratchpad", c.toggleScratchpad, true, c.scratchpad);
   add("win.graph", c.open.graphEditor);
   add("win.dopesheet", c.open.dopeSheet);
   add("win.display", c.open.displaySettings);

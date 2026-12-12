@@ -3,6 +3,7 @@
 import { useSyncExternalStore } from "react";
 import { execHere, execPluginHere, modelText, setRoomGate } from "../engine";
 import { generateCode, normalizeCode, roomIdFor } from "./code";
+import { pad } from "../scratchpad/store";
 import { savePrefs, type GroupPrefs } from "./prefs";
 import { GroupSession, RoomError, type Deps, type SocketLike } from "./session";
 
@@ -50,6 +51,7 @@ const depsFor = (page: PageDeps): Deps => ({
   changed: page.changed,
   t: page.t,
   notify: page.notify,
+  pad,
 });
 
 export interface EnterOptions extends Pick<GroupPrefs, "server" | "name" | "color"> {

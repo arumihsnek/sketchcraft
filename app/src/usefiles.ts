@@ -9,6 +9,8 @@ import type { RefObject } from "react";
 import type { Reply, Scene } from "./engine";
 import { exec, inTauri, onMobileApp, type Vec3 } from "./engine";
 import { confirm } from "./ask";
+import { useLocale } from "./locale";
+import { writePadToModel } from "./scratchpad/store";
 
 /** A new or reopened model: stop looking for what PhotoCraft and TextureCraft were going to send back. */
 const stopWatching = () => {
@@ -95,6 +97,7 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
   /** an import brought in a heavy mesh as one component (its id): offer to simplify it (#32) */
   onHeavy?: (instance: number) => void;
 }) {
+  const { t: tr } = useLocale();
   /** Open a bundled example (templates.ts EXAMPLES) in place of the model; the one open is kept in Backups first. */
   const openExample = async (name: string, data: ExampleData) => {
     if ((scene?.faces.length ?? 0) > 0 && !(await confirm(`Open the ${name} example?`, "It takes the place of the model you have open. That one is kept: File › Restore from backup… brings it back.", "Open example"))) return;
@@ -304,6 +307,8 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
         if (!path) return;
         if (!path.toLowerCase().endsWith(".sketchcraft")) path += ".sketchcraft";
       }
+      // the sketches go into the file when the person asked for that (and come out of it when they no longer do)
+      if (!(await writePadToModel())) say(tr("pad.tooBig"), true);
       const r = await run({ cmd: "save", path });
       if (r.ok) {
         // Android: the file went to a document the system picker chose, which has no path to remember (⌘S asks again)

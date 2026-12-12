@@ -16,6 +16,7 @@ import { packSnapshot, Reassembler, SnapshotTooBig, unpackSnapshot } from "./sna
 import { Clock, CLIENT_VERSION, HOST_PROPS, MAX_REPLY_BYTES, MAX_SELECTED, SERVER_SENTINEL, type Prop, cleanCursorLabel, cleanName, cleanRoomName, envelope, newUlid, newSecret, nudge, parseApp, parseCmd, parseCursor, parseEnvelope, parsePerson, selectionPayload, type Answer, type SignedApp, type Cmd, type CursorState, type PeerSelection, type Person, type Ulid } from "./wire";
 import { MAX_BUILDERS } from "./code";
 import { makeHostKey, pinKey, signedText, type HostKey, type PinnedKey } from "./hostkey";
+import { Scratchpad, type PadLink, type PadOut } from "../scratchpad/pad";
 
 export type Phase = "connecting" | "loading" | "live" | "reconnecting" | "host-left" | "closed";
 export type RoomErrorReason = "unreachable" | "no-room" | "full" | "taken" | "closed";
@@ -86,6 +87,8 @@ export interface Deps {
   t(key: string): string;
   /** tell the person (a toast); `vars` fill {name}-style holes */
   notify(key: string, bad?: boolean, vars?: Record<string, string>): void;
+  /** the scratchpad this person draws on (the page's own); without one the session keeps its own (the AI peer's) */
+  pad?: Scratchpad;
 }
 
 export interface SessionOptions {
@@ -168,6 +171,8 @@ export class GroupSession {
   private chat_: ChatLine[] = [];
   private chatWatchers = new Set<(l: ChatLine[]) => void>();
   private readonly chatLimit = new ChatLimiter();
+  /** the scratchpad of the room (scratchpad/pad.ts): this session gives it the room's link and hands it every stroke message */
+  readonly pad: Scratchpad;
   private remotes_: Remote[] = [];
   private lastCursor = { at: -Infinity, text: "" };
   private cursorWait: (() => void) | null = null;
@@ -215,6 +220,7 @@ export class GroupSession {
     this.url = `${o.server.replace(/\/+$/, "")}/p/${o.roomId}`;
     this.me = { userId: o.userId ?? newUlid(), name: cleanName(o.name), color: o.color };
     this.out = new Outbox(deps.now());
+    this.pad = deps.pad ?? new Scratchpad(() => deps.now());
     this.view_ = this.makeView();
   }
 
@@ -378,6 +384,7 @@ export class GroupSession {
         if (line) this.addChat(line);
       }
     }
+    if (!resuming) this.pad.attach(this.padLink());
     if (!this.running) {
       this.running = true;
       this.stops.push(this.deps.timers.every(() => this.pump(), FLUSH_MS));
@@ -442,6 +449,7 @@ export class GroupSession {
 
   private end(phase: "closed" | "host-left"): void {
     this.left = this.left || phase === "closed";
+    this.pad.detach();
     for (const stop of this.stops.splice(0)) stop();
     this.loadWatch?.();
     this.stopAsk?.();
@@ -490,6 +498,7 @@ export class GroupSession {
   }
   private pump(): void {
     if (this.role === "host") this.flush();
+    this.pad.flush(this.deps.now());
     for (const frame of this.out.drain(this.deps.now())) {
       try {
         this.socket?.send(frame);
@@ -497,6 +506,15 @@ export class GroupSession {
         /* the close handler reports it */
       }
     }
+  }
+  /** What the scratchpad needs of the room: who this person is, the colours people have, and the way to send. */
+  private padLink(): PadLink {
+    return {
+      self: this.me.userId,
+      host: this.role === "host",
+      colorOf: (id) => this.people.find((p) => p.userId === id)?.color,
+      send: (m: PadOut) => void (this.active && this.phase !== "reconnecting" && this.queue(m.prop, m.value, 2)),
+    };
   }
   private flush(): void {
     for (let f = this.batcher.take(); f; f = this.batcher.take()) this.queue("op", f);
@@ -599,6 +617,11 @@ export class GroupSession {
   }
 
   private app(from: Ulid, m: SignedApp): void {
+    // strokes come from anyone in the room, and belong to whoever the relay says sent them
+    if (m.kind === "stroke" || m.kind === "erase") {
+      if (this.admitted(from) && from !== this.me.userId) this.pad.receive(from, m, this.deps.now());
+      return;
+    }
     if (this.role === "host") {
       if (m.kind === "req" && this.admitted(from)) this.request(from, m.rid, m.cmd);
       else if (m.kind === "need" && this.admitted(from)) this.wantSnapshot(from);
@@ -666,6 +689,11 @@ export class GroupSession {
         return;
       case "end":
         return this.end("host-left");
+      case "wipe":
+        return this.pad.receiveWipe(m.ids);
+      case "pad":
+        if (m.to === this.me.userId) this.pad.receivePad(m);
+        return;
       case "deny":
         if (m.to === this.me.userId) {
           this.deps.notify("group.err.full", true);
@@ -762,6 +790,8 @@ export class GroupSession {
         const sid = newUlid().slice(-12).toLowerCase();
         const to = targets.length === 1 ? targets[0] : ALL;
         pieces.forEach((data, i) => this.queue("snap", { to, sid, i, n: pieces.length, data, seq: taken.seq, room: this.roomName, key: this.hostKey?.pub }, 1));
+        // a joiner gets the scratchpad with the model (the others have it already)
+        for (const who of targets) if (who !== ALL) for (const piece of this.pad.snapshotFor(who)) this.queue("pad", piece, 1);
       }
     } finally {
       this.snapBusy = false;

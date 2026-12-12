@@ -11,7 +11,11 @@ import en from "../../app/src/locale-en.ts";
 import { roomIdFor, normalizeCode } from "../../app/src/group/code";
 import { GroupSession, type Deps, type ReplyLike, type SocketLike } from "../../app/src/group/session";
 import { cleanColor, PALETTE, type Cmd } from "../../app/src/group/wire";
+import { BOARD_H, BOARD_W } from "../../app/src/scratchpad/model";
 import { cleanServer, DEFAULT_SERVER } from "../../app/src/group/prefs";
+import { POINTS_PER_MESSAGE } from "../../app/src/scratchpad/messages";
+import { STROKE_REFILL_MS } from "../../app/src/scratchpad/pad";
+import { OUT_RATE_PER_SEC } from "../../app/src/group/outbox";
 import { handle, type PeerApi } from "./control";
 
 const DEFAULT_PORT = 8797;
@@ -119,6 +123,33 @@ const api: PeerApi = {
     const reply = await (sent ?? engine.exec(cmd, "plugin", PLUGIN_NAME));
     await refreshSummary();
     return reply;
+  },
+  sketch() {
+    const pad = session.pad;
+    const who = (id: string) => session.view().people.find((p) => p.userId === id);
+    return {
+      board: { width: BOARD_W, height: BOARD_H },
+      strokes: pad.store.strokes().map((s) => ({ by: who(s.owner)?.name ?? null, mine: s.owner === session.selfId, color: s.color, width: s.width, points: Array.from({ length: s.pts.length / 2 }, (_, i) => [s.pts[i * 2], s.pts[i * 2 + 1]]) })),
+    };
+  },
+  async draw(strokes) {
+    if (!session.active) return false;
+    for (const s of strokes) {
+      session.pad.width = s.width;
+      session.pad.begin(...s.points[0]);
+      for (const p of s.points.slice(1)) session.pad.move(...p);
+      session.pad.end();
+      // at the room's pace: its messages go out at OUT_RATE_PER_SEC, and a person may start a stroke only so often
+      const messages = Math.ceil(s.points.length / POINTS_PER_MESSAGE);
+      await new Promise((r) => setTimeout(r, Math.max(STROKE_REFILL_MS, (messages * 1000) / OUT_RATE_PER_SEC)));
+    }
+    return true;
+  },
+  sketchUndo: () => session.pad.undo(),
+  sketchClear() {
+    const had = session.pad.store.strokes().some((s) => s.owner === session.selfId);
+    if (had) session.pad.clear(false);
+    return had;
   },
   leave() {
     session.leave();

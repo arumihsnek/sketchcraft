@@ -412,8 +412,18 @@ export type RoomGate = (cmd: Record<string, unknown>, real: () => Promise<Reply>
 let roomGate: RoomGate | null = null;
 export const setRoomGate = (gate: RoomGate | null) => void (roomGate = gate);
 
+/** The commands that put a different model in this window (what a scratchpad, for one, starts again on). */
+const REPLACES_MODEL = new Set(["new", "open", "restore_backup"]);
+const replacedWatchers = new Set<(cmd: string) => void>();
+export const onModelReplaced = (cb: (cmd: string) => void) => void replacedWatchers.add(cb);
+const noteReplaced = (cmd: Record<string, unknown>, r: Promise<Reply>): Promise<Reply> =>
+  r.then((reply) => {
+    if (reply.ok && REPLACES_MODEL.has(String(cmd.cmd))) replacedWatchers.forEach((cb) => cb(String(cmd.cmd)));
+    return reply;
+  });
+
 /** Run an engine command as the person using the app. */
-export const exec = (cmd: Record<string, unknown>): Promise<Reply> => roomGate?.(cmd, () => execHere(cmd)) ?? execHere(cmd);
+export const exec = (cmd: Record<string, unknown>): Promise<Reply> => noteReplaced(cmd, roomGate?.(cmd, () => execHere(cmd)) ?? execHere(cmd));
 /**
  * Run an engine command that plugin code asked for (JavaScript or SketchUp
  * Ruby). The engine only lets these model: no files, programs, network or

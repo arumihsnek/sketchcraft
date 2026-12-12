@@ -273,6 +273,7 @@ export const MENUS: Menu[] = [
       act("win.views", "menu.scenes"),
       act("win.info", "menu.entityInfo"),
       act("win.uveditor", "menu.uvEditor"),
+      act("win.scratchpad", "pad.title", "check"),
       SEP,
       act("win.graph", "win.graph"),
       act("win.dopesheet", "win.dopesheet"),

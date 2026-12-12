@@ -30,6 +30,10 @@ JSON in, JSON out. A request from a web page (an `Origin` header, or any other h
 | `POST /say {"text"}` | say a line to the room (cleaned to text, at most 300 characters; a few lines at once, then one every 1.5 s) |
 | `POST /cursor {"x","y","z","label"?}` | move the pointer (metres); the label shows beside the name tag |
 | `POST /cmd {"cmd":{...}}` | run an engine command: a model change goes to the host (answer: `{ok, seq, ...}` or `{ok:false, error}`), a look (`info`, `faces`, `entities`, ...) answers from the peer's own copy |
+| `GET /scratchpad` | everyone's strokes on the shared scratchpad (#686): `board` (its size) and `strokes` (`by` name, `mine`, `color`, `width`, `points`) |
+| `POST /scratchpad/draw {"strokes":[{"points":[[x,y],...],"width"?}]}` | draw strokes on it, in the peer's room colour, one after another at the room's pace |
+| `POST /scratchpad/undo` | take back the peer's own last stroke |
+| `POST /scratchpad/clear` | clear the peer's own strokes (a guest clears only its own) |
 | `POST /leave` | leave the room and stop |
 
 ```sh
@@ -38,6 +42,14 @@ curl -s -X POST localhost:8797/say    -H 'content-type: application/json' -d '{"
 curl -s -X POST localhost:8797/cursor -H 'content-type: application/json' -d '{"x":3,"y":2,"z":0,"label":"about to draw"}'
 curl -s -X POST localhost:8797/cmd    -H 'content-type: application/json' -d '{"cmd":{"cmd":"rect","from":[0,0,0],"to":[6,4,0]}}'
 curl -s localhost:8797/model
+```
+
+The scratchpad is a board 1000 wide by 1200 high, origin top left; a point is `[x, y]` on it. A call draws at most 12 strokes of at most
+400 points each, width 1 to 24 (default 5), and waits for each to be sent: a call with many long strokes takes a few seconds.
+
+```sh
+curl -s -X POST localhost:8797/scratchpad/draw -H 'content-type: application/json' -d '{"strokes":[{"points":[[100,600],[500,200],[900,600]],"width":8}]}'   # a roof's pitch
+curl -s localhost:8797/scratchpad
 ```
 
 `/cmd` waits for the host's answer (15 s at most) and for the command to be in the peer's copy too, so the next read sees it.
