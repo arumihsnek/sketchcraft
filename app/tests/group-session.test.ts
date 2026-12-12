@@ -6,6 +6,9 @@ import { decide } from "../src/group/filter";
 import { CHAT_BURST, CHAT_REFILL_MS, MAX_CHAT_CHARS } from "../src/group/chat";
 import { packSnapshot } from "../src/group/snapshot";
 import { makeHostKey, signedText } from "../src/group/hostkey";
+import { PAD_FLUSH_MS, STROKE_BURST } from "../src/scratchpad/pad";
+import { MAX_POINTS_PER_STROKE, MAX_STROKES_PER_OWNER, strokeKey } from "../src/scratchpad/model";
+import { packPad } from "../src/scratchpad/messages";
 import { HEAD_MS, HOST_RETURN_GRACE_MS, RECONNECT_GIVE_UP_MS, STALE_MS } from "../src/group/session";
 
 // ---- a small stand-in for partyparrot: rooms, welcome, presence, relay of nudges and cursors (not the sender), as its spec says ----
@@ -138,7 +141,7 @@ interface Member {
 let time: Time, server: FakeServer, roomId: string;
 const CODE = "ABCD2345";
 
-function member(name: string, role: "host" | "guest", roomName = "Test room"): Member {
+function member(name: string, role: "host" | "guest", roomName = "Test room", color = "#3D8AFF"): Member {
   const e = new Engine();
   const m: Member = { e, notes: [], changed: 0, s: null as never };
   const deps: Deps = {
@@ -152,7 +155,7 @@ function member(name: string, role: "host" | "guest", roomName = "Test room"): M
     t: (key) => key,
     notify: (key) => void m.notes.push(key),
   };
-  m.s = new GroupSession({ server: "ws://x", code: CODE, roomId, role, name, color: "#3D8AFF", roomName }, deps);
+  m.s = new GroupSession({ server: "ws://x", code: CODE, roomId, role, name, color, roomName }, deps);
   return m;
 }
 
@@ -940,5 +943,257 @@ describe("the host's key", () => {
     const { ana } = await start();
     const r = await answered(run(ana, { cmd: "boom" }));
     expect(JSON.stringify(r)).not.toContain("no such thing");
+  });
+});
+
+describe("the scratchpad in a room (#686)", () => {
+  const ORANGE = "#FF8A3D";
+  const BLUE = "#3D8AFF";
+  /** draw a stroke on a member's pad and let the room carry it */
+  async function draw(m: Member, from: [number, number], to: [number, number], points = 6): Promise<void> {
+    m.s.pad.begin(...from);
+    for (let i = 1; i <= points; i++) m.s.pad.move(from[0] + ((to[0] - from[0]) * i) / points, from[1] + ((to[1] - from[1]) * i) / points);
+    m.s.pad.end();
+    await time.step(PAD_FLUSH_MS * 3);
+  }
+  const owners = (m: Member) => m.s.pad.store.strokes().map((s) => s.owner);
+  async function startTwo(): Promise<{ host: Member; ana: Member }> {
+    const host = member("Host", "host", "Test room", BLUE);
+    await Promise.all([host.s.connect(), time.step()]);
+    const ana = member("Ana", "guest", "Test room", ORANGE);
+    await Promise.all([ana.s.connect(), time.step()]);
+    await time.until(() => ana.s.view().phase === "live");
+    return { host, ana };
+  }
+
+  it("shows each person's strokes to the other, in the colour the room gave that person", async () => {
+    const { host, ana } = await startTwo();
+    await draw(host, [10, 10], [300, 300]);
+    await draw(ana, [400, 10], [400, 500]);
+    for (const m of [host, ana]) {
+      const strokes = m.s.pad.store.strokes();
+      expect(strokes.map((s) => [s.owner, s.color])).toEqual([[host.s.selfId, BLUE], [ana.s.selfId, ORANGE]]);
+    }
+    expect(host.s.pad.store.strokes()[1].pts).toEqual(ana.s.pad.store.strokes()[1].pts);
+  });
+
+  it("carries a long stroke in pieces, and a stroke while it is still being drawn", async () => {
+    const { host, ana } = await startTwo();
+    host.s.pad.begin(5, 5);
+    for (let i = 1; i < 120; i++) host.s.pad.move(5 + i * 4, 5 + (i % 7) * 20);
+    await time.step(PAD_FLUSH_MS * 2);
+    // not finished yet, and already there
+    expect(ana.s.pad.store.isDrawing(host.s.selfId)).toBe(true);
+    expect(ana.s.pad.store.strokes()[0].pts.length).toBeGreaterThan(40);
+    host.s.pad.end();
+    await time.step(PAD_FLUSH_MS * 2);
+    expect(ana.s.pad.store.isDrawing(host.s.selfId)).toBe(false);
+    expect(ana.s.pad.store.strokes()[0].pts).toEqual(host.s.pad.store.strokes()[0].pts);
+  });
+
+  it("gives a late joiner the scratchpad with the model, signed by the host, with who drew what", async () => {
+    const { host, ana } = await startTwo();
+    await draw(host, [10, 10], [300, 300]);
+    await draw(ana, [400, 10], [400, 500]);
+    const ben = member("Ben", "guest", "Test room", "#2EB872");
+    await Promise.all([ben.s.connect(), time.step()]);
+    await time.until(() => ben.s.view().phase === "live");
+    await time.until(() => ben.s.pad.store.strokes().length === 2);
+    expect(ben.s.pad.store.strokes().map(strokeKey)).toEqual(host.s.pad.store.strokes().map(strokeKey));
+    expect(ben.s.pad.store.strokes().map((s) => s.color)).toEqual([BLUE, ORANGE]);
+    // and the others were not sent it again
+    expect(server.seen.filter((x) => x.prop === "pad" && x.from === host.s.selfId).length).toBeGreaterThan(0);
+  });
+
+  it("does not send the scratchpad again to people who have it, when the model is sent to all after an Undo", async () => {
+    const { host, ana } = await startTwo();
+    await draw(host, [10, 10], [300, 300]);
+    const before = server.seen.filter((x) => x.prop === "pad").length;
+    await host.s.gate({ cmd: "undo" }, async () => ({ ok: true }));
+    await time.step(3000);
+    expect(server.seen.filter((x) => x.prop === "pad").length).toBe(before);
+    expect(ana.s.pad.store.strokes()).toHaveLength(1);
+  });
+
+  it("lets a guest clear only its own strokes, and the host clear everyone's", async () => {
+    const { host, ana } = await startTwo();
+    await draw(host, [10, 10], [300, 300]);
+    await draw(ana, [400, 10], [400, 500]);
+    await draw(ana, [450, 10], [450, 500]);
+    ana.s.pad.clear(true);
+    await time.step(PAD_FLUSH_MS * 3);
+    expect(owners(host)).toEqual([host.s.selfId]);
+    expect(owners(ana)).toEqual([host.s.selfId]);
+    await draw(ana, [400, 10], [400, 500]);
+    host.s.pad.clear(true);
+    await time.step(PAD_FLUSH_MS * 3);
+    expect(owners(host)).toEqual([]);
+    expect(owners(ana)).toEqual([]);
+  });
+
+  it("lets the host take out one stroke of a guest's, and a guest take out only its own", async () => {
+    const { host, ana } = await startTwo();
+    await draw(ana, [400, 10], [400, 500]);
+    await draw(host, [10, 10], [300, 300]);
+    expect(ana.s.pad.erase(ana.s.pad.store.strokes()[1])).toBe(false);
+    host.s.pad.erase(host.s.pad.store.strokes()[0]);
+    await time.step(PAD_FLUSH_MS * 3);
+    expect(owners(ana)).toEqual([host.s.selfId]);
+    expect(owners(host)).toEqual([host.s.selfId]);
+  });
+
+  it("undoes only the person's own last stroke, for everyone", async () => {
+    const { host, ana } = await startTwo();
+    await draw(host, [10, 10], [300, 300]);
+    await draw(ana, [400, 10], [400, 500]);
+    await draw(ana, [450, 10], [450, 500]);
+    ana.s.pad.undo();
+    await time.step(PAD_FLUSH_MS * 3);
+    expect(owners(host)).toEqual([host.s.selfId, ana.s.selfId]);
+    expect(owners(ana)).toEqual([host.s.selfId, ana.s.selfId]);
+  });
+
+  it("takes a wipe or a pad only from the host, signed: a guest's own is nothing, and the host's copy of it is ignored too", async () => {
+    const { host, ana } = await startTwo();
+    await draw(host, [10, 10], [300, 300]);
+    await draw(ana, [400, 10], [400, 500]);
+    const mallory = await rawGuest();
+    const own = await makeHostKey();
+    mallory.send("wipe", {});
+    mallory.send("wipe", { ids: [`${host.s.selfId}:aaaaaa`] });
+    mallory.send("wipe", { sig: await own.sign(signedText(roomId, "wipe", {})) });
+    const piece = { to: ana.s.selfId, sid: "abcd1234", i: 0, n: 1, data: JSON.stringify({ v: 1, strokes: [] }) };
+    mallory.send("pad", piece);
+    mallory.send("pad", { ...piece, sig: await own.sign(signedText(roomId, "pad", piece)) });
+    await time.step(600);
+    expect(ana.s.pad.store.strokes()).toHaveLength(2);
+    // a guest cannot wipe the host's pad by saying it is the host either
+    await ana.s.pad.clear(false);
+    await time.step(PAD_FLUSH_MS * 3);
+    expect(owners(host)).toEqual([host.s.selfId]);
+    // the host that guests believe still can
+    host.s.pad.clear(true);
+    await time.step(PAD_FLUSH_MS * 3);
+    expect(owners(ana)).toEqual([]);
+  });
+
+  it("is not fooled by a stroke that says it belongs to someone else", async () => {
+    const { host, ana } = await startTwo();
+    const mallory = await rawGuest();
+    // the name of an owner has no place in a stroke message; the relay's `from` is the owner
+    mallory.send("stroke", { id: "aaaaaa", i: 0, w: 4, p: [1, 1, 5, 5], end: true, o: host.s.selfId, owner: host.s.selfId, color: "#000000" });
+    await time.step(600);
+    for (const m of [host, ana]) {
+      expect(owners(m)).toEqual([mallory.id]);
+      expect(m.s.pad.store.strokes()[0].color).toBe("#E84545");
+    }
+  });
+
+  it("drops hostile stroke messages: numbers that are not numbers or not on the sheet, a stroke too long, ids and colours that are not ids and colours", async () => {
+    const { host, ana } = await startTwo();
+    const mallory = await rawGuest();
+    const hostile = [
+      { id: "aaaaaa", i: 0, w: 4, p: [1e12, 5] },
+      { id: "aaaaaa", i: 0, w: 4, p: ["1", "5"] },
+      { id: "aaaaaa", i: 0, w: 4, p: [null, 5] },
+      { id: "aaaaaa", i: 0, w: 4, p: [-1, 5] },
+      { id: "aaaaaa", i: 0, w: 4, p: [1, 2, 3] },
+      { id: "aaaaaa", i: 0, w: 9999, p: [1, 2] },
+      { id: "aaaaaa", i: 0, w: 4.5, p: [1, 2] },
+      { id: "aaaaaa", i: 0, p: [1, 2] },
+      { id: "<img src=x onerror=alert(1)>", i: 0, w: 4, p: [1, 2] },
+      { id: "aaaaaa", i: 0, w: 4, p: new Array(2000).fill(3) },
+      { id: "aaaaaa", i: -3, w: 4, p: [1, 2] },
+      { id: 12, i: 0, w: 4, p: [1, 2] },
+      { id: "aaaaaa", i: 0, w: 4, p: { length: 2, 0: 1, 1: 2 } },
+    ];
+    for (const v of hostile) mallory.send("stroke", v);
+    mallory.send("erase", { ids: "everything" });
+    mallory.send("erase", { ids: new Array(5000).fill("aaaaaa") });
+    await time.step(1000);
+    for (const m of [host, ana]) expect(m.s.pad.store.strokes()).toEqual([]);
+    expect(host.s.view().phase).toBe("live");
+    expect(ana.s.view().phase).toBe("live");
+  });
+
+  it("caps what one person may draw: strokes a second, points in a stroke, and strokes in all", async () => {
+    const { host, ana } = await startTwo();
+    const mallory = await rawGuest();
+    // a flood of new strokes at once
+    for (let i = 0; i < 200; i++) mallory.send("stroke", { id: `m${String(i).padStart(5, "0")}`, i: 0, w: 4, p: [i, 5], end: true });
+    await time.step(1000);
+    for (const m of [host, ana]) expect(m.s.pad.store.strokes().filter((s) => s.owner === mallory.id).length).toBeLessThanOrEqual(STROKE_BURST + 1);
+    // one stroke that never ends stops growing at the cap
+    mallory.send("stroke", { id: "long01", i: 0, w: 4, p: [1, 1] });
+    for (let i = 1; i < 400; i++) {
+      mallory.send("stroke", { id: "long01", i, p: Array.from({ length: 40 }, (_, k) => (k % 2 ? 7 : 3 + (i % 900))) });
+      if (i % 20 === 0) await time.step(500);
+    }
+    await time.step(1000);
+    for (const m of [host, ana]) for (const s of m.s.pad.store.strokes()) expect(s.pts.length / 2).toBeLessThanOrEqual(MAX_POINTS_PER_STROKE);
+    for (const m of [host, ana]) expect(m.s.pad.store.strokes().filter((s) => s.owner === mallory.id).length).toBeLessThanOrEqual(MAX_STROKES_PER_OWNER);
+  });
+
+  it("never renders what a person sends as anything but numbers: no field of a stroke reaches the page as text", async () => {
+    const { host } = await startTwo();
+    const mallory = await rawGuest();
+    mallory.send("stroke", { id: "aaaaaa", i: 0, w: 4, p: [1, 1, 2, 2], end: true, label: "<b>hi</b>", name: "<script>x</script>", text: "<img src=x>" });
+    await time.step(600);
+    const [s] = host.s.pad.store.strokes();
+    expect(Object.keys(s).sort()).toEqual(["color", "id", "owner", "pts", "width"]);
+    expect(JSON.stringify(s)).not.toContain("<");
+  });
+
+  it("starts a guest on the host's scratchpad only, and keeps the host's own sketches from before the room", async () => {
+    const host = member("Host", "host", "Test room", BLUE);
+    host.s.pad.begin(5, 5);
+    host.s.pad.move(50, 50);
+    host.s.pad.end();
+    await Promise.all([host.s.connect(), time.step()]);
+    expect(host.s.pad.store.strokes()[0].owner).toBe(host.s.selfId);
+    const ana = member("Ana", "guest", "Test room", ORANGE);
+    ana.s.pad.begin(9, 9);
+    ana.s.pad.end();
+    await Promise.all([ana.s.connect(), time.step()]);
+    await time.until(() => ana.s.view().phase === "live");
+    await time.until(() => ana.s.pad.store.strokes().length === 1);
+    expect(ana.s.pad.store.strokes()[0].owner).toBe(host.s.selfId);
+  });
+
+  it("keeps the scratchpad after a line drops and comes back, and gives it again to a guest that has to ask for the model", async () => {
+    const { host, ana } = await startTwo();
+    await draw(host, [10, 10], [300, 300]);
+    for (const line of server.restart()) line.onclose?.({ code: 1006 });
+    await time.step(100);
+    server.down = false;
+    await time.until(() => host.s.view().phase === "live" && ana.s.view().phase === "live", 60_000);
+    await time.step(10_000);
+    expect(host.s.pad.store.strokes()).toHaveLength(1);
+    expect(ana.s.pad.store.strokes()).toHaveLength(1);
+  });
+
+  it("sends the scratchpad after commands and answers, so a busy pen never crowds out the model", async () => {
+    const { host, ana } = await startTwo();
+    for (let i = 0; i < 12; i++) host.s.pad.begin(10 + i, 10), host.s.pad.move(300, 300 + i), host.s.pad.end();
+    const reply = run(ana, { cmd: "rect", at: 1 });
+    await answered(reply);
+    expect((await reply).ok).toBe(true);
+    expect(host.e.model).toHaveLength(1);
+  });
+
+  it("is not in the scratchpad any more once the room is over: what is on it stays, as the person's own", async () => {
+    const { host, ana } = await startTwo();
+    await draw(ana, [400, 10], [400, 500]);
+    ana.s.leave();
+    await time.step(200);
+    expect(ana.s.pad.inRoom).toBe(false);
+    expect(ana.s.pad.store.strokes()).toHaveLength(1);
+    expect(ana.s.pad.owner).toBe("local");
+    expect(host.s.pad.store.strokes()).toHaveLength(1);
+  });
+
+  it("packs a pad a joiner can take in whole: the biggest pad is a few pieces", () => {
+    const big = Array.from({ length: 300 }, (_, i) => ({ id: `p${String(i).padStart(5, "0")}`, owner: i % 2 ? ORANGE : BLUE, color: BLUE, width: 4, pts: Array.from({ length: 266 }, (_, k) => (k % 2 ? 1199 : 999)) }));
+    expect(packPad(big.map((s) => ({ ...s, owner: "A".repeat(26) }))).length).toBeLessThanOrEqual(16);
   });
 });

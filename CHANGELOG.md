@@ -6,6 +6,15 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Scratchpad (#686).** Window > Scratchpad (or Sketch in the view bar) opens a panel beside the model to think on
+  paper: pen and eraser, six colours that follow the skin, four widths, Undo stroke, and Clear (which asks first).
+  Resize it by dragging its edge or with the arrow keys; Export PNG or SVG. Sketches are temporary: a new or opened model
+  starts with an empty pad. Switch on "Save sketches with the model" and they are kept in the file (a small note that
+  older versions leave alone). In Build with friends everyone draws on the same pad, each person in their own colour: a
+  guest's Clear takes out only their own strokes, the host's takes out all, and a late joiner gets the pad with the model.
+  An AI guest can draw on it through its control API.
+
 ## [0.3.19] - 2026-12-12
 
 ### Added

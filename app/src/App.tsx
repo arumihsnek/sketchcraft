@@ -17,7 +17,7 @@ import { cleanLabel, cleanText } from "./pluginclean";
 import { glideOn, setGlide as saveGlide } from "./glide";
 import { readFourViews, saveFourViews } from "./viewport/quad";
 import { groupRepairNotice, groupRepairOf } from "./grouprepair";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ClassicTray } from "./classictray";
 import { saveTrayOpen, toggleTrayPanel, trayShown, type TrayPanel } from "./tray";
 import { UpdateCard, checkForUpdatesNow } from "./updater";
@@ -36,6 +36,8 @@ import { clock, LiveLink, rememberLink, rememberedLink, type LinkConfig, type Li
 import { LiveLinkDialog, baseName, linkLine } from "./livelinkdialog";
 import { GroupDialog } from "./groupdialog";
 import { GroupBar } from "./groupbar";
+import { ScratchpadPanel } from "./scratchpad/panel";
+import { clampWidth, pad, setPadOpen, usePadUi } from "./scratchpad/store";
 import { enterRoom, leaveRoom, useRoom } from "./group/store";
 import type { RemoteView } from "./viewport/presence";
 import { Icons, Logo } from "./icons";
@@ -579,6 +581,8 @@ function ModelingApp() {
         return r;
       },
       __sketchcraftLoadScene: () => loadScene().then(plainScene),
+      // the scratchpad's own pad: what is drawn on it (the scratchpad story)
+      __sketchcraftPad: pad,
       // an action that takes this long, as the busy sign sees it (the UI tests for #559)
       __sketchcraftBusyFor: (ms: number) => withBusy(() => new Promise<void>((done) => window.setTimeout(done, ms))),
       // a light look at the scene (a big model's plain copy is too heavy to send to a test): ids, names and counts
@@ -632,6 +636,7 @@ function ModelingApp() {
   );
   // Build with friends: the room this window is in, if any, and what it needs from the page
   const room = useRoom();
+  const padUi = usePadUi();
   const lastAt = useRef<Vec3 | null>(null);
   const shareWhere = useCallback((at: Vec3 | null) => ((lastAt.current = at), room?.setCursor(at, sel)), [room, sel]);
   const joinRoom = useCallback(
@@ -1313,6 +1318,7 @@ function ModelingApp() {
       { label: tr("menu.text3d"), hint: tr("menu.file"), run: () => setShowText3d(true) },
       ...(linkAvailable ? [{ label: tr("menu.liveLink"), hint: tr("menu.file"), run: () => setShowLiveLink(true) }] : []),
       { label: tr("menu.report"), hint: tr("menu.file"), run: file.report },
+      { id: "win.scratchpad", label: tr("pad.title"), hint: tr("menu.window"), run: () => setPadOpen(!padUi.open) },
       { id: "win.themes", label: tr("menu.themes"), hint: tr("palette.d.themes"), run: () => setShowSkins(true) },
       { id: "help.welcome", label: tr("menu.welcome"), hint: hn("menu.help", "palette.d.welcome"), run: () => setShowWelcome(true) },
       ...livePlugins.flatMap((pl) => pl.commands.map((c) => ({ id: `plugin:${pl.id}:${c.id}`, label: c.label, hint: `${tr("palette.g.plugin")} · ${cleanLabel(c.hint ?? pl.name, 120)}`, run: () => void runPluginCommand(pl, c.id) }))),
@@ -1514,6 +1520,8 @@ function ModelingApp() {
     toggleGlide: () => setGlide(!glide),
     fourViews,
     toggleFourViews: () => setFourViews(!fourViews),
+    scratchpad: padUi.open,
+    toggleScratchpad: () => setPadOpen(!padUi.open),
     laidOut: !!scene?.laid_out,
     layOutParts: () => (scene?.laid_out ? backFromLaidOut() : void run({ cmd: "lay_out_parts", on: true })),
     toggleStyle: (k) =>
@@ -2227,7 +2235,7 @@ function ModelingApp() {
         sidePanel
       )}
 
-      <main className="stage">
+      <main className={`stage${padUi.open ? " pad-open" : ""}`} style={padUi.open ? ({ "--pad-w": `${clampWidth(padUi.width, window.innerWidth)}px` } as CSSProperties) : undefined}>
         {/* phones held upright: show or hide the panels under the view, so the model can have the whole screen (CSS shows these only there) */}
         <div className="panel-toggles" role="group" aria-label={tr("tab.panel")}>
           {merged ? (
@@ -2291,6 +2299,7 @@ function ModelingApp() {
               : null
           }
         />
+        {!inLayout && <ScratchpadPanel name={modelBase(currentFile)} onToast={say} />}
         {styles.live && !inLayout && !liveDocked && livePanel(false)}
         {layout === "desktop" && (
           <>
@@ -2417,6 +2426,9 @@ function ModelingApp() {
               {label}
             </button>
           ))}
+          <button className={padUi.open ? "on" : ""} aria-pressed={padUi.open} title={tr("pad.tip")} onClick={() => setPadOpen(!padUi.open)} data-testid="pad-toggle">
+            {tr("pad.short")}
+          </button>
           </span>
           {scene && (scene.activeGroup != null || scene.editing != null) && (
             <button className={styles.hideRest ? "on" : ""} title={tr("app.hideRestTip")} onClick={() => setStyles((s) => ({ ...s, hideRest: !s.hideRest }))}>
