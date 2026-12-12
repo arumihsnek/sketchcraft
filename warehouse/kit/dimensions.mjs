@@ -39,3 +39,11 @@ export const ORDER = Object.freeze({
   echinus: { size: 1.2, h: 0.2 }, abacus: { size: 1.3, h: 0.12 }, shaftTop: 0.84,
 });
 export const WIDEST_RATIO = 1.3; // the plinth and the abacus are the widest parts
+
+// Garden, plant, fence and parking sizes the new landscape and urban packs share.
+export const TREE_TRUNK_SIDES = 8; // plan outlines of trunks, tiers and canopy lumps are octagons: few faces, many placements
+export const FENCE_POST_SPACING = 2.44; // 8 ft: the span between posts of a timber or wire fence
+export const FENCE_HEIGHT = { low: 0.95, privacy: 1.83, tall: 2.44 }; // 3 ft, 6 ft and 8 ft
+export const STALL = { width: 2.74, length: 5.49, compactWidth: 2.44, compactLength: 4.57, accessibleWidth: 3.35, aisle: 1.52, lineWidth: 0.1 }; // 9 x 18 ft, 8 x 15 ft; an accessible bay is 96 in wide with a 60 in aisle
+export const PAINT_THICKNESS = 0.004; // road paint stands this far above the pavement
+export const PAVEMENT_THICKNESS = 0.08;

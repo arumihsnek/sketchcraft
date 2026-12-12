@@ -22,6 +22,10 @@ Models are organised **category > pack > model**, after SketchUp's 3D Warehouse:
 | Architecture | Stairs and railings | straight stair, L-shaped stair with landing, spiral stair, open-riser stair, handrail section, baluster railing, glass railing, cable railing, deck stairs, ladder |
 | Landscape | Backyard | picnic table, patio table, patio chair, Adirondack chair, raised garden bed, gas grill, fence panel, garden gate, planter, garden shed, fire pit |
 | Architecture | Columns and trim | round column, pilaster, square column, craftsman column on a stone pier, baseboard, crown molding, door casing, wainscot panel, corbel, fireplace mantel, pediment |
+| Landscape | Garden | pergola, garden arbor, trellis, birdbath, stepping stones, retaining wall, compost bin, path light, hose reel cart, wheelbarrow |
+| Landscape | Trees and plants | deciduous tree, conifer, palm tree, birch tree, shrub, hedge, ornamental grass, flower bed, cactus, topiary |
+| Landscape | Fences and gates | post and rail fence, split rail fence, chain link fence, wrought iron fence, horizontal slat fence, farm gate, double driveway gate, sliding gate, iron gate, fence pier |
+| Urban | Parking | parking stall, stall row, wheel stop, speed bump, parking meter, pay station, barrier gate, EV charger, parking sign, bike rack |
 | Architecture | Roof parts | gable roof, hip roof, shed roof, dormer, chimney, roof truss, gutter and downspout, skylight, cupola, roof eave detail |
 | Construction | Framing | stud wall, door rough opening, window rough opening, wall corner, floor joist section, I-joist floor, rafter frame, stair stringer, deck frame, sill and rim detail |
 | Construction | Site | frame scaffold, concrete barrier, temporary fence, roll-off dumpster, portable toilet, road barricade, site office trailer, rebar mat, pallet of concrete blocks, lumber bundle |
@@ -53,6 +57,7 @@ The commands use the **SketchCraft AI training format** (`tools/minimodel/lib/sp
 - `kit/openings.mjs`: doors and windows: `rectFrame` (a frame of four members), `muntins` (a grid of bars), `sash` (frame, glass and bars), `doorFrame` (jambs and casing round an opening), `panelLeaf`, `lockset`, `hinges` and `windowFrame` (with its stool), with the `JAMB`, `CASING` and `WINDOW` sizes.
 - `kit/stairs.mjs`: `stairFlight` (notched stringers, treads, risers, open or decked), `stairGuard` (newels, handrail on the pitch line, balusters), `stringerOutline`, `flightSize` and `pitchLine`.
 - `kit/joinery.mjs`: `cornerJoint` (box, through dovetail and half-blind dovetail pulled apart) and the stock every joint sample is cut from.
+- `kit/plants.mjs`: low-poly plant parts (`lump`, `cluster`, `ringLayout`, `trunk`, `pot`), all octagon outlines so a tree stays a few hundred faces; `kit/fences.mjs` (`ironPanel`, a wrought-iron panel with spear pickets); `kit/parking.mjs` (`stallLayout`, pavement with painted stall lines, and `pictogram`, the letter P and the wheelchair on the ground or on a sign).
 - `kit/dimensions.mjs`: real-world sizes the packs share (counter 91 cm, wall cabinets at 1.37 m, seat 43 cm, mattress sizes, desk 75 cm, 3/4 in cabinet panels, box heights, workbench 91 cm, 1x and 2x stock, door and window sizes, stair rise and run, guard and handrail heights).
 - `kit/model.mjs`: `assemble(meta, params, (kit, params) => [...parts])` wraps the parts in the one top-level group and checks
   the params against their ranges.
