@@ -123,6 +123,25 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ### Security
 - **Hardening for 0.3.19.**
+  - Build with friends: the host signs what only it may say (changes, the model, Undo results, refusals, the room name and
+    the end of a room) with a key made for that room, and guests believe only that key, so another member can't pose as the
+    host. The host checks every guest request against the modeling-only policy again, presence and welcome messages are
+    taken only from the server, a guest that reconnects keeps its host, and a model still being sent isn't queued again.
+    Remote servers must be `wss://`.
+  - Build with friends: room messages no longer travel on something one member can lock, so one member can't silence
+    the room; a guest's selection is drawn for at most 20 groups and only when it changes; a guest gets a plain
+    "not accepted" instead of the host engine's error text.
+  - Online viewer: a link that redirects to a refused address reads like any other failed load, scene and section names
+    lose direction-override characters, and a model whose first scene can't be read leaves the page ready to pick
+    another.
+  - Warehouse: the index and the kept copies are read only up to their size limit.
+  - Drawing lines for DXF are joined in near-linear time and the join obeys the time limit, so an agent's 2D DXF export
+    on a big model stops at its limit; an unknown view name is refused.
+  - Moving or deleting doors and windows in a big model works on the faces near each opening (deleting 120 windows in a
+    99,000-face model went from 19 s to under half a second), and a copied door or window that would overlap an
+    existing hole is refused.
+  - A torus sweep under 0.01° is refused.
+  - The dev bridge answers every connection when a page opens many at once.
 
 ## [0.3.18] - 2026-12-10
 
