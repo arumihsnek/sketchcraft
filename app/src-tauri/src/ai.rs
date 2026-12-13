@@ -36,7 +36,7 @@ pub const MODEL_ALLOW: &[&str] = &[
     "vertex_colors", "texture_paint_new", "texture_paint_stroke", "texture_paint_status", "uv_seam", "uv_unwrap",
     "uv_pack", "uv_lightmap", "uv_transform", "uv_info", "arc", "follow_me", "text", "guide", "clear_guides",
     "set_axes", "resize", "soften", "explode", "ungroup", "intersect", "divide", "weld", "explode_curve", "flip",
-    "reverse", "bevel", "subdivide", "solid", "slice", "material", "texture", "texture_pixels", "polygons", "spline",
+    "reverse", "bevel", "subdivide", "solid", "slice", "material", "texture", "texture_pixels", "polygons", "torus", "spline",
     "bezier", "make_faces", "flatten", "loft", "edit", "close", "components", "lock", "select_loop", "select_ring",
     "select_grow", "connected", "same_as", "insert_loop", "inset", "extrude_faces", "thicken", "joint_pushpull",
     "merge_vertices", "merge_by_distance", "collapse_edge", "dissolve", "knife", "flip_edge", "round_corner", "subd",
