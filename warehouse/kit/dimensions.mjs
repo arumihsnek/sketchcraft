@@ -132,3 +132,47 @@ export const TRAINING_WHEEL = { r: 0.08, w: 0.03, x: 0.12 };
 export const RACK = { width: 0.16, length: 0.4, thickness: 0.015, gap: 0.04 };
 export const BASKET = { width: 0.34, length: 0.28, height: 0.2, wall: 0.015, gap: 0.05 };
 export const BIKE_COLOURS = ["carRed", "carBlue", "carGreen", "carBlack", "carOrange", "carYellow", "carWhite"];
+
+// Boats (generic, unbranded). Length runs along Y with the bow toward -Y; Z is up; the keel (or the bottom of the hull) rests on z = 0.
+export const BOAT_COLOURS = ["carWhite", "carBlue", "carRed", "carGreen", "carYellow", "carOrange", "carBlack"];
+/** hull outline profiles: [t, w] pairs, t from the bow (0) to the stern (1) and w the half-beam there as a fraction (mirrored to the other side) */
+export const HULL_PROFILES = Object.freeze({
+  pointed: [[0, 0], [0.1, 0.4], [0.28, 0.8], [0.5, 1], [0.72, 0.8], [0.9, 0.4], [1, 0]], // a canoe or kayak: sharp at both ends
+  skiff: [[0, 0], [0.12, 0.45], [0.3, 0.82], [0.5, 1], [0.8, 0.96], [1, 0.74]], // a pointed bow and a broad transom
+  vee: [[0, 0], [0.18, 0.5], [0.4, 0.9], [0.6, 1], [1, 1]], // a motor boat: pointed bow, square stern
+  blunt: [[0, 0.5], [0.3, 0.85], [0.5, 1], [1, 0.92]], // a pram dinghy: a blunt bow and a square stern
+});
+export const HULL = { wall: 0.03, floor: 0.08, flare: 1.25 }; // side wall and floor thickness of an open hull, and how much wider the gunwale is than the bottom
+export const OUTBOARD = { width: 0.28, depth: 0.3, cowling: 0.45, leg: 0.5, dip: 0.3 };
+export const LIFE_RING = { outer: 0.36, inner: 0.22, bands: 4 }; // 30 in ring buoy: outside and inside diameter in metres of radius
+export const MOORING_FENDER = { diameter: 0.25, length: 0.9 };
+
+// People: scale figures. All sizes are fractions of the figure's height H so one set of proportions scales from a child to a tall adult.
+export const PEOPLE_HEIGHT = Object.freeze({ adult: { default: 1.75, min: 1.55, max: 1.9 }, child: { default: 1.1, min: 0.9, max: 1.4 } });
+/** the height of the seat a sitting figure's thighs rest on: a dining or office chair or a bench (0.45), a child's chair, a bar stool; and the range a recipe allows */
+export const SEATS = Object.freeze({ chair: 0.45, child: 0.3, stool: 0.7, min: 0.25, max: 0.8 });
+export const PERSON = Object.freeze({
+  adult: { head: 0.135, headW: 0.088, headD: 0.105, neck: 0.03, shoulderW: 0.235, hipW: 0.17, torsoD: 0.115, hip: 0.52, legW: 0.075, calfW: 0.06, armW: 0.042, upperArm: 0.19, forearm: 0.165, handSize: 0.05 },
+  child: { head: 0.19, headW: 0.125, headD: 0.145, neck: 0.025, shoulderW: 0.23, hipW: 0.19, torsoD: 0.14, hip: 0.46, legW: 0.085, calfW: 0.07, armW: 0.05, upperArm: 0.17, forearm: 0.15, handSize: 0.06 },
+});
+export const SHOE = { length: 0.155, width: 0.055, height: 0.035 };
+/** the rest of a figure's details, also fractions of its height (angles in degrees) */
+export const FIGURE = Object.freeze({
+  neckW: 0.045, pelvis: 0.03, headTaper: 1.12, hairOver: 0.007, hairCap: 0.5, longHair: { depth: 0.03, drop: 1.15 }, nose: [0.03, 0.025, 0.04],
+  neckIntoHead: 0.2, noseSunk: 0.2, noseHeight: 0.35, hairTuck: 0.2, // the neck reaches this far up into the head; the nose sinks this much of its depth into the face and sits this far up it; long hair tucks under the cap by this much of the cap
+  thighShare: 0.5, torsoReach: 0.02, skirt: { reach: 0.28, wide: 1.55, narrow: 0.7, depth: 1.25 },
+  heelLift: { toeFraction: 0.75, maxPitch: 40 }, // a heel lifts on its toe by at most maxPitch degrees
+  sit: { maxDrop: 15 }, // a sitter's thigh may slope down this many degrees to bring the feet to the floor
+  jointFor: 8, // a bend beyond this many degrees gets a joint block
+});
+export const SKIN_TONES = ["skinFair", "skinTan", "skinBrown", "skinDeep"];
+export const HAIR_COLOURS = ["hairBlack", "hairBrown", "hairBlonde", "hairGrey", "hairRed"];
+export const CLOTHING_COLOURS = ["clothDenim", "clothKhaki", "clothTeal", "clothMustard", "clothPlum", "clothRust", "signalRed", "white", "charcoal", "sage", "black", "postalBlue", "parkGreen"];
+export const TROUSER_COLOURS = ["clothDenim", "clothKhaki", "charcoal", "black", "postalBlue", "clothPlum"];
+
+// Things a figure holds or wears (metres, not scaled by the figure's height).
+export const HELD = Object.freeze({
+  phone: [0.07, 0.012, 0.14], book: [0.15, 0.025, 0.21], handle: 0.1, handleT: 0.012,
+  tote: [0.3, 0.12, 0.32], briefcase: [0.4, 0.08, 0.28], shopping: [0.28, 0.16, 0.36],
+  backpack: { size: [0.34, 0.16, 0.5], up: 0.55, strap: [0.05, 0.012] }, // its width, depth and height, how high its foot is on the back (a fraction of the figure's height), and its shoulder straps' width and thickness
+});
