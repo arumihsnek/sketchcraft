@@ -16,6 +16,12 @@ What changed in each SketchCraft release, newest first. The format follows
   An AI guest can draw on it through its control API.
 
 ### Fixed
+- **Runs on macOS 10.15 (Catalina) again (Refs #665).** On an older Mac whose web view is Safari 13 the app opened to a
+  black window: the interface's script is lowered for the oldest web view it supports, and that was Safari 15, so
+  any newer syntax was a parse error that stopped the whole script. It is now built for Safari 13 (a test builds the
+  app and refuses syntax that browser cannot parse), the few built-ins Safari 13 lacks are filled in only where missing,
+  and the installer states macOS 10.15 as its minimum. If the script still cannot start, the window now says so and shows
+  the error to report instead of staying empty. Current macOS is unchanged.
 - **Android: the Warehouse, the plugin library, plugins' downloads and Map region work (Refs #722).** They said
   "couldn't be reached" because every download ran the system's `curl`, and Android has none. On Android the app now
   downloads inside itself (rustls, no OpenSSL) under the same rules: https only, no redirect followed, a 15 second connect
