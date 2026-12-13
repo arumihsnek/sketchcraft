@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type { MaterialInfo } from "../engine";
 import { fitSize, keptSide, maxSide, TEXTURE_CACHE_BYTES, textureBytes, trimCache } from "./texturelimits";
 
 /** Back faces pushed out by a few screen pixels: a silhouette outline. */
@@ -91,8 +92,9 @@ export function trimTextures(limit = TEXTURE_CACHE_BYTES) {
   trimCache(textureCache, limit, (t) => sizes.get(t) ?? 0, (_k, t) => wanted.has(t) || [...painted.values()].some((p) => p.tex === t), (t) => (t.dispose(), sizes.delete(t)));
 }
 
-export function textureFor(name: string, data: string): THREE.Texture {
-  const key = keyOf(name, data);
+/** A picture as a GPU texture. `linear`: it holds numbers (roughness, metalness, normals), not colours, so it is not colour-managed. */
+export function textureFor(name: string, data: string, linear = false): THREE.Texture {
+  const key = keyOf(linear ? `${name}#data` : name, data);
   let t = textureCache.get(key);
   if (t) {
     // used again: it becomes the newest
@@ -100,7 +102,7 @@ export function textureFor(name: string, data: string): THREE.Texture {
     textureCache.set(key, t);
   }
   if (t) wanted.add(t);
-  const p = painted.get(name);
+  const p = linear ? undefined : painted.get(name);
   if (p && !t && key !== p.baseKey && Date.now() - p.at < 10000) {
     painted.delete(name);
     textureCache.set(key, p.tex);
@@ -115,11 +117,29 @@ export function textureFor(name: string, data: string): THREE.Texture {
     });
     wanted.add(t);
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.colorSpace = THREE.SRGBColorSpace;
+    t.colorSpace = linear ? THREE.NoColorSpace : THREE.SRGBColorSpace;
     t.anisotropy = 8;
     textureCache.set(key, t);
   }
   return t;
+}
+
+/** What a PBR set adds to a picture material (#44): its roughness, metalness and normal pictures, and the numbers they are
+ *  multiplied by (a picture alone decides when the material has no number: 1). The pictures are laid by the same UVs as the colour. */
+export function pbrSetParams(mat: MaterialInfo, roughness: number, metalness: number): THREE.MeshStandardMaterialParameters {
+  const k = mat.maps;
+  if (!k) return { roughness, metalness };
+  const out: THREE.MeshStandardMaterialParameters = {
+    roughness: k.roughness ? (mat.roughness ?? 1) : roughness,
+    metalness: k.metalness ? (mat.metalness ?? 1) : metalness,
+  };
+  if (k.roughness) out.roughnessMap = textureFor(mat.name + "#r", k.roughness, true);
+  if (k.metalness) out.metalnessMap = textureFor(mat.name + "#m", k.metalness, true);
+  if (k.normal) {
+    out.normalMap = textureFor(mat.name + "#n", k.normal, true);
+    out.normalScale = new THREE.Vector2(k.normalStrength, k.normalStrength);
+  }
+  return out;
 }
 
 let checker: THREE.Texture | null = null;

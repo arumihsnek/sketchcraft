@@ -168,6 +168,10 @@ impl Engine {
                 self.model.hdri = Some(hdri);
                 reply
             }
+            Command::HdriInfo => match &self.model.hdri {
+                Some(h) => json!({"hdri": {"data": &*h.data, "rotation": h.rotation, "strength": h.strength}}),
+                None => json!({"hdri": null}),
+            },
             other => unreachable!("command routed to the wrong group: {other:?}"),
         })
     }

@@ -516,6 +516,15 @@ fn edge_row(m: &Model, id: u32, e: &crate::model::Edge, t: glam::DMat4) -> EdgeR
     }
 }
 
+/// Names an HDRI picture for the window, which asks for its data (`hdri_info`) only when the name changes: its size and a
+/// sample of its text (a few hundred bytes spread through it), not a pass over megabytes on every scene.
+fn hdri_id(data: &str) -> String {
+    const SAMPLES: usize = 256;
+    let step = (data.len() / SAMPLES).max(1);
+    let sum = data.as_bytes().iter().step_by(step).fold(0u64, |h, b| h.wrapping_mul(0x100_0000_01b3).wrapping_add(*b as u64 + 1));
+    format!("{}-{sum:x}", data.len())
+}
+
 /// What a page that only looks at the model needs of a scene, as bytes (`Bulk::encode`): the triangles, lines, pictures,
 /// repeated components and scale figures, and nothing that picks, edits or says where the file came from (no face
 /// and edge lists, saved views, location, file name or notices).
@@ -825,6 +834,7 @@ fn rest_of_scene(root: &Model, ctx: Option<u32>, m: &Model, t: glam::DMat4, text
             "metalness": m.metalness,
             "glass": m.glass,
             "emission": m.emission,
+            "maps": m.maps.as_ref().map(|k| json!({"roughness": k.roughness, "metalness": k.metalness, "normal": k.normal, "normalStrength": k.normal_strength})),
         })).collect::<Vec<_>>(),
         // face-me figures: triangles and edges around their own point, and the
         // way they face now (radians, of their -y axis); turn them to the camera
@@ -857,6 +867,7 @@ fn rest_of_scene(root: &Model, ctx: Option<u32>, m: &Model, t: glam::DMat4, text
         "classes": root.classes,
         "location": root.location,
         "environment": root.environment,
+        "hdri": root.hdri.as_ref().map(|h| json!({"id": hdri_id(&h.data), "rotation": h.rotation, "strength": h.strength})),
         "photoPoints": root.photo_points,
         "cages": root.cages.iter().filter(|(g, _)| root.groups.contains_key(g)).map(|(g, c)| (g.to_string(), c)).collect::<std::collections::BTreeMap<_, _>>(),
         "photoEdges": root.photo_edges,

@@ -1522,6 +1522,8 @@ pub enum Command {
         #[serde(default)]
         clear: bool,
     },
+    /// The model's HDRI as it is kept (the window draws it in the 3D view): `data` is the .hdr file as base64.
+    HdriInfo,
     /// Is Blender installed? Where it is and its version (the person's own command: it runs a program).
     BlenderInfo {
         #[serde(default)]

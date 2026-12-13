@@ -123,7 +123,9 @@ material: matte, satin, gloss, metal, glass, glow.
 ### PBR sets: roughness, metalness and normal maps
 
 A material with a picture can also carry the other pictures of a free PBR set (for example a CC0 set from
-[ambientCG](https://ambientcg.com) or Poly Haven): a **roughness map**, a **metalness map** and a **normal map** (the
+[ambientCG](https://ambientcg.com) or Poly Haven). Pick the picture material in the **Materials** panel (Textures) and use
+its **PBR set** section: **Roughness** and **Metalness** sliders, and **Choose…** / **Remove** for each of the **roughness
+map**, a **metalness map** and a **normal map** (the
 OpenGL kind, green up). They are laid the way the colour picture is, so the set lines up. A roughness or metalness map
 multiplies the material's own **Roughness** / **Metalness** number (with no number set, the map alone decides); the
 normal map's **Strength** (0 to 4) scales its bumps. The photoreal render and Render with Blender use them (Blender gets
@@ -133,7 +135,9 @@ exports. Agents and plugins set them with `material {name, roughness_map, metaln
 
 ### HDRI lighting
 
-A **Radiance .hdr** picture (an equirectangular HDRI, up to 4096 x 2048; free ones at [Poly Haven](https://polyhaven.com/hdris)
+In the Render window, **More settings › HDRI lighting › Choose HDRI…** takes a file; **Rotation** and **Strength** appear
+under it, and **Remove** goes back to the plain sky. **Live render** shows the picture behind the model and lights it with
+it. A **Radiance .hdr** picture (an equirectangular HDRI, up to 4096 x 2048; free ones at [Poly Haven](https://polyhaven.com/hdris)
 are CC0) can light the render in place of the plain sky: the model is lit by what is in the picture and the picture shows
 behind it. It has a **rotation** (degrees, counter-clockwise seen from above; the middle of the picture looks along the red
 axis) and a **strength**. The sun lamp is off while an HDRI is set (the sun is in the picture). The path tracer samples the

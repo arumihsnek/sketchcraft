@@ -46,6 +46,7 @@ const SUITES = [
   ['instancing', 'tools/ui-tests/instancing.mjs', 300],
   ['simplify', 'tools/ui-tests/simplify.mjs', 300],
   ['builtin-materials', 'tools/ui-tests/builtin-materials.mjs', 120],
+  ['pbr-hdri', 'tools/ui-tests/pbr-hdri.mjs', 180],
   ['texturing-set', 'tools/ui-tests/texturing-set.mjs', 300],
   ['projection', 'tools/ui-tests/projection.mjs', 300],
   ['vertex-paint', 'tools/ui-tests/vertex-paint.mjs', 300],

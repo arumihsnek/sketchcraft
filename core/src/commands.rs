@@ -231,6 +231,7 @@ impl Command {
                 | Command::UvInfo { .. }
                 | Command::TexturePaintStatus { .. }
                 | Command::TexturePixels { .. }
+                | Command::HdriInfo
         )
     }
 }
@@ -1432,7 +1433,7 @@ impl Engine {
             c @ (
                 Command::Paint { .. } | Command::Texture { .. } | Command::Purge { .. } |
                 Command::DeleteMaterial { .. } | Command::PurgeMaterials { .. } | Command::Skins { .. } |
-                Command::SaveSkin { .. } | Command::Material { .. } | Command::Hdri { .. }
+                Command::SaveSkin { .. } | Command::Material { .. } | Command::Hdri { .. } | Command::HdriInfo
             ) => self.run_paint(c),
             c @ (Command::TextureProject { .. } | Command::TextureUv { .. } | Command::TexturePosition { .. } | Command::TextureFrame { .. }) => self.run_projection(c),
             c @ (Command::UvSeam { .. } | Command::UvUnwrap { .. } | Command::UvPack { .. } | Command::UvLightmap { .. } | Command::UvSet { .. } | Command::UvTransform { .. } | Command::UvInfo { .. }) => self.run_uv(c),
