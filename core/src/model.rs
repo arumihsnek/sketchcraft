@@ -859,6 +859,11 @@ impl Lookup {
         Some(out)
     }
 
+    /// The edge between `a` and `b` is being removed: it is no longer found (an edge made later between them is).
+    pub(crate) fn drop_edge(&mut self, a: Id, b: Id) {
+        self.ends.remove(&(a.min(b), a.max(b)));
+    }
+
     fn edge(&mut self, m: &Model, a: Id, b: Id) -> Option<Id> {
         for (&id, e) in m.edges.range(Self::after(self.edges_to)) {
             self.ends.entry((e.a.min(e.b), e.a.max(e.b))).or_insert(id);
@@ -1349,11 +1354,18 @@ impl Model {
         let (u, v) = geom::basis(geom::newell(&fp));
         let ring3 = |pts: &[DVec3]| -> LineString<f64> { LineString::from(geom::to2d(pts, u, v).iter().map(|p| Coord { x: p.x, y: p.y }).collect::<Vec<_>>()) };
         let cpoly = MultiPolygon::new(region.iter().map(|(o, hs)| Polygon::new(ring3(o), hs.iter().map(|h| ring3(h)).collect())).collect());
-        self.carve(pid, &cpoly, near)
+        let look = &mut Lookup::default();
+        let (outline, group) = self.carve_apart(pid, &cpoly, near, look)?;
+        // the boolean re-traces the whole outline, so a corner in line anywhere along it (where a neighbouring face
+        // still has one) can be gone: put those back over the whole face, not only near the cut
+        self.mend_with(&outline, group, look)
     }
 
-    /// `subtract_region` for a region already in the 2D basis of the face's plane.
-    fn carve(&mut self, pid: Id, cpoly: &geo::MultiPolygon<f64>, near: &[Id]) -> Result<()> {
+    /// `subtract_region` for a region already in the 2D basis of the face's plane, without mending the corners along
+    /// the faces round it (the caller does, once, after carving all it carves). Returns the face's outline as it was, and its group.
+    /// `look` finds the points and lines there already are without going over all of them (a command carving many
+    /// faces keeps one between them).
+    fn carve_apart(&mut self, pid: Id, cpoly: &geo::MultiPolygon<f64>, near: &[Id], look: &mut Lookup) -> Result<(Vec<DVec3>, Option<Id>)> {
         self.check_deadline()?;
         use geo::BooleanOps;
         let parent = self.faces[&pid].clone();
@@ -1361,26 +1373,23 @@ impl Model {
         let ppoly = self.poly2d(&parent, geom::newell(&fp));
         let result = ppoly.difference(cpoly);
 
-        let pieces = self.pieces_of(&parent, &result, near);
+        let pieces = self.pieces_of(&parent, &result, near, look)?;
         self.faces.remove(&pid);
         let mut first = true;
         for piece in pieces {
             if first {
-                for l in piece.loops().cloned().collect::<Vec<_>>() {
-                    for (a, b) in pairs(&l) {
-                        self.edge(a, b);
+                for l in piece.loops() {
+                    for (a, b) in pairs(l) {
+                        self.edge_with(a, b, look);
                     }
                 }
                 self.faces.insert(pid, piece); // keep the id stable
                 first = false;
             } else {
-                self.insert_face(piece);
+                self.insert_face_with(piece, look);
             }
         }
-        // the boolean re-traces the whole outline, so a corner in line anywhere along it (where a neighbouring face
-        // still has one) can be gone: put those back over the whole face, not only near the cut
-        self.mend_t_junctions(&fp, parent.group)?;
-        Ok(())
+        Ok((fp, parent.group))
     }
 
     /// `f` as a polygon in the 2D basis of the plane with normal `n`.
@@ -1421,30 +1430,31 @@ impl Model {
         if hits.is_empty() {
             return Ok(None);
         }
+        let look = &mut Lookup::default();
         let mut near: Vec<Id> = mine.outer.clone();
         let mut made: Vec<Face> = Vec::new();
         let mut covered = MultiPolygon::new(vec![]);
         for (pid, inter) in &hits {
             let theirs: Vec<Id> = self.faces[pid].loops().flatten().copied().collect();
-            made.extend(self.pieces_of(&mine, inter, &theirs));
+            made.extend(self.pieces_of(&mine, inter, &theirs, look)?);
             near.extend(theirs);
             covered = covered.union(inter);
         }
         let rest = MultiPolygon::new(vec![mpoly.clone()]).difference(&covered);
-        let outside = self.pieces_of(&mine, &rest, &near);
+        let outside = self.pieces_of(&mine, &rest, &near, look)?;
         for (pid, inter) in &hits {
-            self.carve(*pid, inter, &mine.outer)?;
+            self.carve_apart(*pid, inter, &mine.outer, look)?;
         }
-        let ids: Vec<Id> = outside.into_iter().chain(made).map(|f| self.insert_face(f)).collect();
+        let ids: Vec<Id> = outside.into_iter().chain(made).map(|f| self.insert_face_with(f, look)).collect();
         let around: Vec<DVec3> = self.pts(&near);
-        self.mend_t_junctions(&around, group)?;
+        self.mend_with(&around, group, look)?;
         Ok(ids.first().copied())
     }
 
     /// The faces of `result` (polygons on `parent`'s plane, from a boolean in the 2D basis of that plane), made of
     /// vertices already there where they land on one of `parent`'s or `near`, else new ones. They take `parent`'s
     /// material and group; nothing is inserted yet.
-    fn pieces_of(&mut self, parent: &Face, result: &geo::MultiPolygon<f64>, near: &[Id]) -> Vec<Face> {
+    fn pieces_of(&mut self, parent: &Face, result: &geo::MultiPolygon<f64>, near: &[Id], look: &mut Lookup) -> Result<Vec<Face>> {
         let fp = self.pts(&parent.outer);
         let n = geom::newell(&fp);
         let (u, v) = geom::basis(n);
@@ -1462,7 +1472,7 @@ impl Model {
             let q = glam::DVec2::new(p.dot(u), p.dot(v));
             known.entry(cell(q)).or_default().push((q, *id));
         }
-        let mut to_ids = |m: &mut Model, ls: &geo::LineString<f64>, ccw: bool| -> Vec<Id> {
+        let mut to_ids = |m: &mut Model, ls: &geo::LineString<f64>, ccw: bool| -> Result<Vec<Id>> {
             let mut pts2: Vec<glam::DVec2> = ls.coords().map(|c| glam::DVec2::new(c.x, c.y)).collect();
             if pts2.len() > 1 && pts2.first() == pts2.last() {
                 pts2.pop();
@@ -1474,16 +1484,15 @@ impl Model {
                 .iter()
                 .map(|q| {
                     if let Some(id) = find(&known, *q) {
-                        id
-                    } else {
-                        let id = m.vertex_in(u * q.x + v * q.y + n * depth, parent.group);
-                        known.entry(cell(*q)).or_default().push((*q, id));
-                        id
+                        return Ok(id);
                     }
+                    let id = m.vertex_with(u * q.x + v * q.y + n * depth, parent.group, look)?;
+                    known.entry(cell(*q)).or_default().push((*q, id));
+                    Ok(id)
                 })
-                .collect();
+                .collect::<Result<_>>()?;
             ids.dedup();
-            ids
+            Ok(ids)
         };
         // corners in a row that are at one spot (two vertices a hair apart, from a boolean on decimal sizes) are one
         // corner, and a loop with no area left is no loop: either would leave a sliver with edges nothing else uses
@@ -1529,11 +1538,11 @@ impl Model {
         };
         let mut pieces = Vec::new();
         for poly in result.0.iter() {
-            let outer = to_ids(self, poly.exterior(), true);
+            let outer = to_ids(self, poly.exterior(), true)?;
             let outer = tidy(self, outer);
             let mut holes = Vec::new();
             for h in poly.interiors() {
-                let h = to_ids(self, h, false);
+                let h = to_ids(self, h, false)?;
                 let h = tidy(self, h);
                 if !h.is_empty() {
                     holes.push(h);
@@ -1543,7 +1552,7 @@ impl Model {
                 pieces.push(Face { outer, holes, material: parent.material.clone(), group: parent.group, ..Default::default() });
             }
         }
-        pieces
+        Ok(pieces)
     }
 
     /// Take the area of polygon `quad` out of every face of the active group lying in its plane (a doorway's foot
@@ -1892,6 +1901,11 @@ impl Model {
     /// Vertices of `group` inside the box around `pts` that lie in the middle of a face's edge there become corners of
     /// that face, and the edge is split at them (keeping its style), so every edge is shared whole by its two faces.
     fn mend_t_junctions(&mut self, pts: &[DVec3], group: Option<Id>) -> Result<()> {
+        self.mend_with(pts, group, &mut Lookup::default())
+    }
+
+    /// `mend_t_junctions`, finding the lines of the faces it splits through `look`.
+    fn mend_with(&mut self, pts: &[DVec3], group: Option<Id>, look: &mut Lookup) -> Result<()> {
         let (mut lo, mut hi) = (DVec3::splat(f64::MAX), DVec3::splat(f64::MIN));
         for p in pts {
             lo = lo.min(*p);
@@ -1994,9 +2008,10 @@ impl Model {
             // the edge record splits the same way, its style kept
             for (a, b, mid) in splits {
                 let chain: Vec<Id> = std::iter::once(a).chain(mid).chain(std::iter::once(b)).collect();
-                let old = self.find_edge(a, b).and_then(|id| self.edges.remove(&id));
+                let old = self.find_edge_with(a, b, look).and_then(|id| self.edges.remove(&id));
+                look.drop_edge(a, b);
                 for w in chain.windows(2) {
-                    if self.find_edge(w[0], w[1]).is_none() {
+                    if self.find_edge_with(w[0], w[1], look).is_none() {
                         let id = self.new_id();
                         let e = match &old {
                             Some(o) => Edge { a: w[0], b: w[1], ..o.clone() },
