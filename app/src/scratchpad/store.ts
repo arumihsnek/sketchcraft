@@ -2,11 +2,15 @@
 // temporary: they last for the session (and the room) and are gone when the model is closed. Only when the person
 // switches "Save sketches with the model" on do they go into the .sketchcraft file (as a small note, see messages.ts).
 import { useSyncExternalStore } from "react";
-import { execHere, onModelReplaced } from "../engine";
+import { execHere, onModelReplaced, setAlsoUnsaved } from "../engine";
 import { decodeFile, encodeFile, isNewerFile, PAD_NOTE_KEY } from "./messages";
+import { KeepTracker } from "./keep";
 import { Scratchpad } from "./pad";
 
 export const pad = new Scratchpad();
+/** whether the sketches are a change to the file (keep.ts) */
+const keeping = new KeepTracker();
+pad.store.subscribe(() => keeping.strokesChanged());
 
 const OPEN_KEY = "sketchcraft.scratchpad.open";
 const WIDTH_KEY = "sketchcraft.scratchpad.width";
@@ -52,7 +56,14 @@ export const usePadUi = (): PadUi => useSyncExternalStore(subscribeUi, () => ui)
 export const usePadVersion = (): number => useSyncExternalStore(pad.store.subscribe, () => pad.store.version);
 export const setPadOpen = (open: boolean) => (write(OPEN_KEY, open ? "1" : "0"), setUi({ open }));
 export const setPadWidth = (width: number) => (write(WIDTH_KEY, String(width)), setUi({ width }));
-export const setPadKeep = (keep: boolean) => setUi({ keep });
+export const setPadKeep = (keep: boolean) => {
+  keeping.setKeep(keep, pad.store.strokes().length);
+  setUi({ keep });
+};
+/** Do the sketches need saving into the file (only ever when they are kept with it)? What an unsaved-changes check asks besides the model. */
+export const padNeedsSaving = (): boolean => keeping.needsSaving;
+/** The file was saved: the sketches in it are as they are now. */
+export const padSaved = (): void => keeping.saved(ui.keep ? pad.store.strokes().length : 0);
 export const padUi = (): PadUi => ui;
 
 // ---- the model's file ----
@@ -76,12 +87,15 @@ async function modelReplaced(cmd: string): Promise<void> {
   // in a room the pad is the room's: the host's new model clears it for everyone; a guest never replaces the model itself
   if (pad.inRoom) return void (pad.isHost && pad.clear(true));
   pad.reset();
-  setPadKeep(false);
+  setUi({ keep: false });
+  keeping.modelReplaced(0);
   if (cmd === "new") return;
   const held = await execHere({ cmd: "plugin_data", plugin: PAD_NOTE_KEY });
   const strokes = held.ok && typeof held.value === "string" ? decodeFile(held.value) : null;
   if (!strokes?.length) return;
   pad.load(strokes);
-  setPadKeep(true);
+  setUi({ keep: true });
+  keeping.modelReplaced(strokes.length);
 }
 onModelReplaced((cmd) => void modelReplaced(cmd));
+setAlsoUnsaved(padNeedsSaving);

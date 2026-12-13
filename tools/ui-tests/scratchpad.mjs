@@ -149,16 +149,26 @@ try {
   const plain = await save();
   check(!plain.includes(NOTE), 'saved with the switch off, the file holds no sketches');
   check(!(await solo.p.getByTestId('pad-keep').isChecked()), '"Save sketches with the model" is off by default');
+  // temporary sketches are not a change: closing the tab asks nothing about them; kept ones are, until saved
+  const asksOnClose = () => solo.p.evaluate(() => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; });
+  check(!(await asksOnClose()), 'sketches that are only temporary do not make the model changed');
+  await draw(solo, [0.3, 0.7], [0.7, 0.8]);
+  check(!(await asksOnClose()), 'and drawing more does not either');
   await solo.p.getByTestId('pad-keep').check();
+  check(await asksOnClose(), 'with "Save sketches with the model" on, unsaved sketches are a change');
   const kept = await save();
+  check(!(await asksOnClose()), 'and saving the model with them clears it');
+  await draw(solo, [0.2, 0.9], [0.6, 0.95]);
+  check(await asksOnClose(), 'a stroke drawn after the save is a change again');
+  await save();
   check(kept.includes(NOTE), 'switched on, the file holds the sketches');
   const note = JSON.parse(JSON.parse(kept).plugin_data[NOTE]);
-  check(note.v === 1 && note.strokes.length === 1 && note.strokes[0].p.length > 10, 'as a small versioned note of vector strokes', JSON.stringify(note).slice(0, 100));
+  check(note.v === 1 && note.strokes.length === 2 && note.strokes[0].p.length > 10, 'as a small versioned note of vector strokes', JSON.stringify(note).slice(0, 100));
   check((await X(solo, { cmd: 'undo' })).ok !== undefined, 'saving left the model itself as it was');
   await X(solo, { cmd: 'new' });
   check((await count(solo)) === 0 && !(await solo.p.getByTestId('pad-keep').isChecked()), 'closing the model drops them (and the switch goes back off)');
   await X(solo, { cmd: 'open', data: kept });
-  check(await until(async () => (await count(solo)) === 1), 'opening the file brings the sketches back');
+  check(await until(async () => (await count(solo)) === 2), 'opening the file brings the sketches back');
   check(await solo.p.getByTestId('pad-keep').isChecked(), 'with keeping on for that file');
   // turning it off removes them from the file at the next save
   await solo.p.getByTestId('pad-keep').uncheck();
