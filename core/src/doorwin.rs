@@ -382,17 +382,19 @@ impl Model {
     pub(crate) fn cut_where_they_lie(&mut self, ids: &[Id]) -> Result<()> {
         let outlines: Vec<(Id, Vec<DVec3>)> = ids.iter().filter_map(|&id| Some((id, self.cutting_outline(id)?))).collect();
         let scope = Scope::around(self, outlines.iter().map(|(_, outline)| outline));
-        for (id, outline) in &outlines {
-            crate::deadline::poll();
-            // before the host is looked for: a copy half in another opening's hole has none under its middle
-            self.refuse_clash(*id, outline, &scope)?;
-            let Some(host) = openings::host_under(self, &scope, outline) else { continue };
-            self.check_unlocked(&[host])?;
-            let i = &self.instances[id];
-            let (model, t) = (self.definitions[&i.def].model.clone(), i.transform);
-            openings::cut(self, &model, t, host)?;
-        }
-        Ok(())
+        scope.only_near(self, |m| {
+            for (id, outline) in &outlines {
+                crate::deadline::poll();
+                // before the host is looked for: a copy half in another opening's hole has none under its middle
+                m.refuse_clash(*id, outline, &scope)?;
+                let Some(host) = openings::host_under(m, &scope, outline) else { continue };
+                m.check_unlocked(&[host])?;
+                let i = &m.instances[id];
+                let (model, t) = (m.definitions[&i.def].model.clone(), i.transform);
+                openings::cut(m, &model, t, host)?;
+            }
+            Ok(())
+        })
     }
 
     /// Rebuild `walls` (from `cuts_before`, after the components moved or were deleted) with every opening cut where
