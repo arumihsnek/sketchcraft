@@ -29,9 +29,13 @@ Models are organised **category > pack > model**, after SketchUp's 3D Warehouse:
 | Architecture | Roof parts | gable roof, hip roof, shed roof, dormer, chimney, roof truss, gutter and downspout, skylight, cupola, roof eave detail |
 | Construction | Framing | stud wall, door rough opening, window rough opening, wall corner, floor joist section, I-joist floor, rafter frame, stair stringer, deck frame, sill and rim detail |
 | Construction | Site | frame scaffold, concrete barrier, temporary fence, roll-off dumpster, portable toilet, road barricade, site office trailer, rebar mat, pallet of concrete blocks, lumber bundle |
+| Urban | Transit | bus stop sign, transit bench, ticket machine, platform edge (with track), turnstile (tripod and flap gate), bike share dock, transit map board, trash and recycling bins, arrivals display, bus boarding pad |
+| Transportation | Cars | sedan, hatchback, coupe, station wagon, SUV, minivan, city car, roadster, pickup truck, cargo van |
+| Transportation | Trucks | box truck, step van, semi tractor, semi trailer, tractor-trailer, flatbed truck, dump truck, garbage truck, cement mixer, tanker truck |
+| Transportation | Bikes | road bike, mountain bike, city bike, cargo bike, kids' bike, BMX bike, kick scooter, moped, motorbike, tricycle |
 
 Every model has variants (a 2 m and a 3 m shelter, a single and a double vanity). Real-world sizes, in metres: Z is up and the
-front faces -Y. Each model builds at the origin as **one top-level group** named after the model, with a sub-group per part.
+front faces -Y (a vehicle's nose points to -Y, its length runs along Y and its wheels turn on X; vehicles are generic, unbranded and kept to a few hundred faces). Each model builds at the origin as **one top-level group** named after the model, with a sub-group per part.
 Wall-mounted things (mirror, towel bar, medicine cabinet, wall toilet paper holder, upper cabinet, range hood, picture, clock, curtains, wall shelf, pegboard, lumber rack, wall cabinet box, handrail section, ladder, barn door's rail, pilaster, baseboard, crown molding, door casing, wainscot panel, corbel, mantel, pediment) have their back on the plane y = 0.
 Doors and windows are wall-ready units: centred on x = 0 and y = 0 (the wall's thickness), standing on z = 0 (raise a window to its sill height), the front facing -Y; a door unit's size is its frame with casing, a window's is its frame with the inside stool projecting at the front. Stairs climb toward +Y from the first riser at y = 0. Joinery samples show each joint exploded: the two boards are pulled apart along the direction the joint assembles.
 
@@ -58,6 +62,7 @@ The commands use the **SketchCraft AI training format** (`tools/minimodel/lib/sp
 - `kit/stairs.mjs`: `stairFlight` (notched stringers, treads, risers, open or decked), `stairGuard` (newels, handrail on the pitch line, balusters), `stringerOutline`, `flightSize` and `pitchLine`.
 - `kit/joinery.mjs`: `cornerJoint` (box, through dovetail and half-blind dovetail pulled apart) and the stock every joint sample is cut from.
 - `kit/plants.mjs`: low-poly plant parts (`lump`, `cluster`, `ringLayout`, `trunk`, `pot`), all octagon outlines so a tree stays a few hundred faces; `kit/fences.mjs` (`ironPanel`, a wrought-iron panel with spear pickets); `kit/parking.mjs` (`stallLayout`, pavement with painted stall lines, and `pictogram`, the letter P and the wheelchair on the ground or on a sign).
+- `kit/vehicles.mjs`, `kit/trucks.mjs`, `kit/bikes.mjs`: wheels (tyre and hub), dark glass, and the vehicles' shared builders: `carShell` and `carRecipe` (a car from its side profile numbers in `CARS`), `pickupBed`, `cargoBox`; `frameRails`, `cabOver`, `rigid` (a rigid truck chassis), `tractor` and `trailer`; `bicycle` (a diamond frame from `BIKES`) and the parts the scooter, moped, motorbike, tricycle and cargo bike share (`bikeWheel`, `tube`, `handlebars`, `cranks`).
 - `kit/dimensions.mjs`: real-world sizes the packs share (counter 91 cm, wall cabinets at 1.37 m, seat 43 cm, mattress sizes, desk 75 cm, 3/4 in cabinet panels, box heights, workbench 91 cm, 1x and 2x stock, door and window sizes, stair rise and run, guard and handrail heights).
 - `kit/model.mjs`: `assemble(meta, params, (kit, params) => [...parts])` wraps the parts in the one top-level group and checks
   the params against their ranges.
