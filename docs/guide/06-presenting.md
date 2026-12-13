@@ -120,6 +120,19 @@ custom), exposure, sunlight, sky light, sun color, light bounces, a plain
 background color and the ground. **Finish** in the right panel sets each
 material: matte, satin, gloss, metal, glass, glow.
 
+### Live render
+
+**Live render** (a checkbox at the top of the **Previz** right panel, also **View › Live render**) shows the model lit by
+the real sun as you work: soft shadows, sky and ground. It sharpens when the view stops moving. Below it, **Sun and shadows**
+has **Shadows**, **Ambient occlusion** and the **Background**. Real sun angles come from a place you set with **File › Add
+location…** (or **Add location…** here) and from the date and time in the render window.
+
+### Standing in the model
+
+In **Previz**, the left panel's **Views** tab has **Cameras**: **Position camera** (click where to stand), **Look around**
+(drag to turn your head) and **Walk** (drag, or the arrow keys or WASD; Shift runs). Frame the shot, name it and **Save** it as
+a scene. **Match photo…**, **Model from photos…** and **Reference image…** sit below, under **From photos**.
+
 ### Render with Blender
 
 The Render window also has **Render with Blender**. It renders the same view, size, quality and sun with Blender's
