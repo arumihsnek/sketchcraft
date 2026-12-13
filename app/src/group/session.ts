@@ -15,7 +15,7 @@ import { Outbox, type Priority } from "./outbox";
 import { packSnapshot, Reassembler, SnapshotTooBig, unpackSnapshot } from "./snapshot";
 import { Clock, CLIENT_VERSION, HOST_PROPS, MAX_REPLY_BYTES, MAX_SELECTED, SERVER_SENTINEL, type Prop, cleanCursorLabel, cleanName, cleanRoomName, envelope, newUlid, newSecret, nudge, parseApp, parseCmd, parseCursor, parseEnvelope, parsePerson, selectionPayload, type Answer, type SignedApp, type Cmd, type CursorState, type PeerSelection, type Person, type Ulid } from "./wire";
 import { MAX_BUILDERS } from "./code";
-import { makeHostKey, pinKey, signedText, type HostKey, type PinnedKey } from "./hostkey";
+import { makeHostKey, pinKey, readStamp, signedText, Stamper, StampLedger, type HostKey, type PinnedKey } from "./hostkey";
 import { Scratchpad, type PadLink, type PadOut } from "../scratchpad/pad";
 
 export type Phase = "connecting" | "loading" | "live" | "reconnecting" | "host-left" | "closed";
@@ -95,6 +95,8 @@ export interface SessionOptions {
   server: string;
   code: string;
   roomId: Ulid;
+  /** the host's id in the room (code.ts `hostIdFor`): the host takes it, and a guest takes as the host only the one who holds it */
+  hostId: Ulid;
   role: Role;
   name: string;
   color: string;
@@ -121,6 +123,8 @@ export const MAX_RESYNCS = 5;
 export const RESYNC_WINDOW_MS = 60_000;
 /** partyparrot's close code for a room at its size cap (the free relay is set to MAX_BUILDERS). */
 export const CLOSE_ROOM_FULL = 4001;
+/** and for an id already held in the room (the host's id is the same for a code, so a second host for one code lands here) */
+export const CLOSE_ID_IN_USE = 4005;
 /** the wait before each new try to get back into the room; the last one repeats until RECONNECT_GIVE_UP_MS */
 export const RECONNECT_DELAYS_MS = [1000, 2000, 4000, 8000];
 /** a copy that cannot get back into the room for this long since the line dropped leaves it (a relay that restarts takes seconds) */
@@ -156,7 +160,7 @@ export class GroupSession {
   private socket: SocketLike | null = null;
   private phase: Phase = "connecting";
   private people: Peer[] = [];
-  private hostId: Ulid | null = null;
+  private readonly hostId: Ulid;
   private left = false;
   private running = false;
   private tries = 0;
@@ -188,9 +192,11 @@ export class GroupSession {
   private queued = new Map<Ulid, number>();
   private lastHead = -1;
   private hostKey: HostKey | null = null;
+  private readonly stamper = new Stamper();
   private signChain: Promise<unknown> = Promise.resolve();
   // guest
   private pinned: PinnedKey | null = null;
+  private readonly ledger = new StampLedger();
   private verifyChain: Promise<unknown> = Promise.resolve();
   private lastHeard = 0;
   private hostBusy = false;
@@ -218,7 +224,8 @@ export class GroupSession {
     this.roomId = o.roomId;
     this.roomName = cleanRoomName(o.roomName);
     this.url = `${o.server.replace(/\/+$/, "")}/p/${o.roomId}`;
-    this.me = { userId: o.userId ?? newUlid(), name: cleanName(o.name), color: o.color };
+    this.hostId = o.hostId;
+    this.me = { userId: o.role === "host" ? o.hostId : (o.userId ?? newUlid()), name: cleanName(o.name), color: o.color };
     this.out = new Outbox(deps.now());
     this.pad = deps.pad ?? new Scratchpad(() => deps.now());
     this.view_ = this.makeView();
@@ -336,7 +343,7 @@ export class GroupSession {
       if (this.socket !== socket) return;
       this.socket = null;
       stopAnswerWait();
-      if (!welcomed) return bad(ev?.code === CLOSE_ROOM_FULL ? "full" : "unreachable");
+      if (!welcomed) return bad(ev?.code === CLOSE_ROOM_FULL ? "full" : ev?.code === CLOSE_ID_IN_USE && this.role === "host" ? "taken" : "unreachable");
       if (!this.left) this.dropped();
     };
     socket.onmessage = (ev) => {
@@ -369,10 +376,8 @@ export class GroupSession {
     } else {
       if (others.length === 0) return "no-room";
       if (others.length >= MAX_BUILDERS && !resuming) return "full";
-      // the host is the first one in the room; a copy that reconnects keeps who it took for the host, and leaves when that person is gone
-      const host = resuming && this.hostId ? others.find((p) => p.userId === this.hostId) : others[0];
-      if (!host) return "no-room";
-      this.hostId = host.userId;
+      // the host is the one holding the host's id (worked out from the code), wherever the server lists it: no one else is taken for it
+      if (!others.some((p) => p.userId === this.hostId)) return "no-room";
     }
     const you: Peer = { ...this.me, host: this.role === "host", you: true };
     const list: Peer[] = others.map((p) => ({ ...p, host: p.userId === this.hostId, you: false }));
@@ -440,7 +445,7 @@ export class GroupSession {
     const key = this.hostKey;
     if (!key || !this.socket) return goodbye();
     // the host says it is over before it goes, signed: a guest otherwise waits a while for a host that may only have lost its line
-    const value = {};
+    const value = this.stamper.next(0);
     key.sign(signedText(this.roomId, "end", value)).then(
       (sig) => (this.sendRaw(nudge(this.clock, this.roomId, this.me.userId, "end", { ...value, sig })), goodbye()),
       goodbye,
@@ -487,11 +492,12 @@ export class GroupSession {
   private queue(prop: Prop, value: Record<string, unknown>, priority: Priority = 0): boolean {
     const key = this.hostKey;
     if (!key || !HOST_PROPS.includes(prop)) return this.out.push(priority, JSON.stringify(nudge(this.clock, this.roomId, this.me.userId, prop, value)));
-    // the host signs what only it may say; one at a time, so the order they were queued in is the order they go out in
+    // the host signs what only it may say, with the next number of its lane; one at a time, so the order they were queued in is the order they go out in
+    const stamped = { ...value, ...this.stamper.next(priority) };
     this.signChain = this.signChain
       .then(async () => {
-        const sig = await key.sign(signedText(this.roomId, prop, value));
-        if (!this.left) this.out.push(priority, JSON.stringify(nudge(this.clock, this.roomId, this.me.userId, prop, { ...value, sig })));
+        const sig = await key.sign(signedText(this.roomId, prop, stamped));
+        if (!this.left) this.out.push(priority, JSON.stringify(nudge(this.clock, this.roomId, this.me.userId, prop, { ...stamped, sig })));
       })
       .catch(() => undefined);
     return true;
@@ -632,19 +638,23 @@ export class GroupSession {
     this.verifyChain = this.verifyChain.then(() => this.fromHost(from, m)).catch(() => undefined);
   }
 
-  /** (guest) Is this the host's? The first model (and only a model) that the room's first person sends names the key; after that only that key counts, whoever the relay says sent it. */
+  /** (guest) Is this the host's? Only the one holding the host's id counts. The first model (and only a model) it sends names the key; after that only that key counts, and each message must be newer than the last. */
   private async trusted(from: Ulid, m: SignedApp): Promise<boolean> {
+    if (from !== this.hostId) return false;
     const text = signedText(this.roomId, m.prop, m.value);
+    const stamp = readStamp(m.value);
     if (this.pinned) {
       if (m.kind === "snap" && m.key && m.key !== this.pinned.pub) {
-        if (from === this.hostId && !this.keyWarned) (this.keyWarned = true), this.deps.notify("group.err.hostKey", true);
+        if (!this.keyWarned) (this.keyWarned = true), this.deps.notify("group.err.hostKey", true);
         return false;
       }
-      return !!m.sig && (await this.pinned.verify(text, m.sig));
+      if (!stamp || !this.ledger.isNew(stamp) || !m.sig || !(await this.pinned.verify(text, m.sig))) return false;
+      this.ledger.take(stamp);
+      return true;
     }
-    if (m.kind !== "snap" || from !== this.hostId) return false;
-    if (!m.key) {
-      // a host from before the signing key: it can be neither trusted nor spoken to
+    if (m.kind !== "snap") return false;
+    if (!m.key || !stamp) {
+      // a host from before the signing key or the numbers: it can be neither trusted nor spoken to
       this.deps.notify("group.err.oldHost", true);
       this.end("closed");
       return false;
@@ -652,18 +662,13 @@ export class GroupSession {
     const key = await pinKey(m.key);
     if (!key || !m.sig || !(await key.verify(text, m.sig))) return false;
     this.pinned = key;
+    this.ledger.take(stamp);
     this.publish();
     return true;
   }
 
   private async fromHost(from: Ulid, m: SignedApp): Promise<void> {
     if (this.phase === "closed" || this.phase === "host-left" || !(await this.trusted(from, m))) return;
-    // whoever signs is the host (the relay's id for it may have changed: the key is what counts)
-    if (from !== this.hostId && this.people.some((p) => p.userId === from)) {
-      this.hostId = from;
-      for (const p of this.people) p.host = p.userId === from;
-      this.publish();
-    }
     this.lastHeard = this.deps.now();
     if (m.kind === "op" || (m.kind === "head" && m.seq > 0)) this.hostBusy = true;
     this.setBehind(false);

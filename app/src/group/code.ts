@@ -12,6 +12,8 @@ export const MAX_BUILDERS = 6;
 const ULID_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 /** Mixed into the hash so a room's address is this app's, not any other user of the same server's. */
 const ROOM_SALT = "sketchcraft/group-build/v1/";
+/** Same, for the host's own id in the room. */
+const HOST_SALT = "sketchcraft/group-build/host/v1/";
 
 export type RandomBytes = (n: number) => Uint8Array;
 const systemRandom: RandomBytes = (n) => crypto.getRandomValues(new Uint8Array(n));
@@ -44,8 +46,10 @@ export function encodeUlidBytes(bytes: Uint8Array): string {
   return out;
 }
 
+const idFor = async (salt: string, code: string): Promise<string> => encodeUlidBytes(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(salt + code))));
+
 /** The room's address on the server, the same on every machine for the same code. */
-export async function roomIdFor(code: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ROOM_SALT + code));
-  return encodeUlidBytes(new Uint8Array(digest));
-}
+export const roomIdFor = (code: string): Promise<string> => idFor(ROOM_SALT, code);
+
+/** The id the room's host takes there, worked out from the code as well: a newcomer finds the host by it, not by where the server lists people. */
+export const hostIdFor = (code: string): Promise<string> => idFor(HOST_SALT, code);

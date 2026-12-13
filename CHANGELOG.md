@@ -35,6 +35,9 @@ What changed in each SketchCraft release, newest first. The format follows
   site open between downloads. On a touch screen the Warehouse's category tabs (and the plugin tabs) scroll sideways when
   they don't fit, and a tab you pick comes fully into view; a computer's window is unchanged.
 
+### Security
+- **Hardening for 0.3.20.**
+
 ## [0.3.19] - 2026-12-12
 
 ### Added
