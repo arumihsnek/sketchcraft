@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { CLOSE_ROOM_FULL, GroupSession, RoomError, FORWARD_TIMEOUT_MS, type Deps, type ReplyLike, type SocketLike } from "../src/group/session";
-import { MAX_BUILDERS, roomIdFor } from "../src/group/code";
+import { MAX_BUILDERS, hostIdFor, roomIdFor } from "../src/group/code";
 import { Clock, MAX_ROOM_NAME, envelope, newUlid, nudge, type Cmd } from "../src/group/wire";
 import { decide } from "../src/group/filter";
 import { CHAT_BURST, CHAT_REFILL_MS, MAX_CHAT_CHARS } from "../src/group/chat";
@@ -13,7 +13,7 @@ import { HEAD_MS, HOST_RETURN_GRACE_MS, RECONNECT_GIVE_UP_MS, STALE_MS } from ".
 
 // ---- a small stand-in for partyparrot: rooms, welcome, presence, relay of nudges and cursors (not the sender), as its spec says ----
 class FakeServer {
-  rooms = new Map<string, Map<string, { name: string; color: string; socket: FakeSocket }>>();
+  rooms = new Map<string, Map<string, { name: string; color: string; socket: FakeSocket; secret?: string }>>();
   /** a nudge for which this says true is dropped on the way (the server's silent rate limit) */
   drop: ((prop: string, from: string) => boolean) | null = null;
   hellos: { userId: string; secret?: string }[] = [];
@@ -22,6 +22,9 @@ class FakeServer {
   chat = new Map<string, { id: string; from: string; text: string; t: [number, string] }[]>();
   /** the server is not there: every new connection is refused */
   down = false;
+  /** every room message the server handed out, in order, so a test can send one again */
+  logFor = "";
+  log: { from: string; payload: any }[] = [];
   /** people whose line is dead but whom the server still lists (its few seconds of grace): what is sent to them goes nowhere */
   mute = new Set<string>();
   open(url: string): FakeSocket {
@@ -37,6 +40,7 @@ class FakeServer {
   }
   send(to: FakeSocket, type: string, from: string, payload: object) {
     if (this.mute.has(to.userId)) return;
+    if (type === "nudge" && to.userId === this.logFor) this.log.push({ from, payload });
     const env = { proto: "partyparrot", v: 1, type, id: newUlid(), room: to.room, from, t: [1, new Date().toISOString()], payload };
     queueMicrotask(() => to.onmessage?.({ data: JSON.stringify(env) }));
   }
@@ -45,10 +49,13 @@ class FakeServer {
     const room = this.rooms.get(s.room) ?? new Map();
     this.rooms.set(s.room, room);
     if (m.type === "hello") {
+      // as a relay that keeps a seat for its holder does: another private value for an id in use is turned away
+      const held = room.get(m.payload.userId);
+      if (held && m.payload.secret !== held.secret) return void queueMicrotask(() => s.onclose?.({ code: 4005 }));
       s.userId = m.payload.userId;
       this.hellos.push(m.payload);
       const others = [...room.values()].map((u) => ({ userId: u.socket.userId, displayName: u.name, color: u.color, idle: false }));
-      room.set(s.userId, { name: m.payload.displayName, color: m.payload.color, socket: s });
+      room.set(s.userId, { name: m.payload.displayName, color: m.payload.color, socket: s, secret: m.payload.secret });
       this.send(s, "welcome", "0".repeat(26), { self: { userId: s.userId, displayName: m.payload.displayName, color: m.payload.color }, users: others, locks: [], chat: this.chat.get(s.room) ?? [] });
       for (const [id, u] of room) if (id !== s.userId) this.send(u.socket, "presence", "0".repeat(26), { userId: s.userId, displayName: m.payload.displayName, color: m.payload.color, idle: false, joined: true });
       return;
@@ -138,7 +145,7 @@ interface Member {
   changed: number;
 }
 
-let time: Time, server: FakeServer, roomId: string;
+let time: Time, server: FakeServer, roomId: string, hostId: string;
 const CODE = "ABCD2345";
 
 function member(name: string, role: "host" | "guest", roomName = "Test room", color = "#3D8AFF"): Member {
@@ -155,7 +162,7 @@ function member(name: string, role: "host" | "guest", roomName = "Test room", co
     t: (key) => key,
     notify: (key) => void m.notes.push(key),
   };
-  m.s = new GroupSession({ server: "ws://x", code: CODE, roomId, role, name, color, roomName }, deps);
+  m.s = new GroupSession({ server: "ws://x", code: CODE, roomId, hostId, role, name, color, roomName }, deps);
   return m;
 }
 
@@ -175,9 +182,8 @@ async function answered<T>(p: Promise<T>): Promise<T> {
 }
 
 /** a person talking to the server by hand, as a hostile client would */
-async function rawGuest(): Promise<{ id: string; send: (prop: string, value: unknown) => void; got: any[] }> {
+async function rawGuest(id: string = newUlid()): Promise<{ id: string; send: (prop: string, value: unknown) => void; got: any[] }> {
   const socket = new FakeSocket(server, roomId);
-  const id = newUlid();
   const got: any[] = [];
   socket.onmessage = (ev) => got.push(JSON.parse(String(ev.data)));
   socket.send(JSON.stringify(envelope(new Clock(), "hello", roomId, id, { userId: id, displayName: "Mallory", color: "#E84545" }, 0)));
@@ -201,6 +207,7 @@ beforeEach(async () => {
   time = new Time();
   server = new FakeServer();
   roomId = await roomIdFor(CODE);
+  hostId = await hostIdFor(CODE);
 });
 
 describe("making and joining a room", () => {
@@ -649,6 +656,79 @@ describe("a line that drops", () => {
   });
 });
 
+describe("who the host is, and numbered frames", () => {
+  it("finds the host by its id, wherever the server lists it", async () => {
+    const host = member("Host", "host");
+    host.e.model = [{ cmd: "rect", at: 1 }];
+    await Promise.all([host.s.connect(), time.step()]);
+    const other = await rawGuest();
+    // the host's line drops for a while and comes back: it is now listed after the other member
+    const room = server.rooms.get(roomId)!;
+    const line = room.get(host.s.selfId)!.socket;
+    room.delete(host.s.selfId);
+    line.onclose?.({});
+    await time.until(() => [...room.keys()].at(-1) === host.s.selfId);
+    expect([...room.keys()][0]).toBe(other.id);
+    const ana = member("Ana", "guest");
+    await Promise.all([ana.s.connect(), time.step()]);
+    const [data] = await packSnapshot(JSON.stringify([{ cmd: "other" }]));
+    const own = await makeHostKey();
+    const value = { to: "0".repeat(26), sid: "other000", i: 0, n: 1, data, seq: 0, room: "Other", key: own.pub, lane: 1, ctr: 1 };
+    other.send("snap", { ...value, sig: await own.sign(signedText(roomId, "snap", value)) });
+    await time.until(() => ana.s.view().phase === "live");
+    expect(ana.e.model).toEqual([{ cmd: "rect", at: 1 }]);
+    expect(ana.s.view().roomName).not.toBe("Other");
+    expect(ana.s.view().fingerprint).toBe(host.s.view().fingerprint);
+  });
+
+  it("says there is no room when the host's id is not on the line", async () => {
+    const other = await rawGuest();
+    const ana = member("Ana", "guest");
+    expect(other.id).not.toBe(hostId);
+    await expect(Promise.all([ana.s.connect(), time.step()])).rejects.toMatchObject({ reason: "no-room" });
+  });
+
+  it("takes each numbered frame once, in any order of arrival", async () => {
+    const { host, ana } = await start();
+    server.logFor = ana.s.selfId;
+    for (const at of [1, 2, 3]) await run(host, { cmd: "rect", at });
+    await time.until(() => ana.e.model.length === 3);
+    await run(host, { cmd: "new" });
+    await time.until(() => ana.e.model.length === 0);
+    await run(host, { cmd: "rect", at: 4 });
+    await time.until(() => ana.e.model.length === 1);
+    const recorded = [...server.log];
+    expect(recorded.length).toBeGreaterThan(2);
+    // the same frames arrive again, oldest first and then newest first
+    const toAna = server.rooms.get(roomId)!.get(ana.s.selfId)!.socket;
+    const ran = ana.e.ran.length;
+    for (const order of [recorded, [...recorded].reverse()]) {
+      for (const f of order) server.send(toAna, "nudge", f.from, f.payload);
+      await time.step(600);
+    }
+    expect(ana.e.model).toEqual(host.e.model);
+    expect(ana.e.ran).toHaveLength(ran);
+    expect(ana.s.view().phase).toBe("live");
+    // and what the host says next still gets through
+    await run(host, { cmd: "rect", at: 5 });
+    await time.until(() => ana.e.model.length === 2);
+  });
+
+  it("keeps taking the host's frames after the guest's own line comes back", async () => {
+    const { host, ana } = await start();
+    await run(host, { cmd: "rect", at: 1 });
+    await time.until(() => ana.e.model.length === 1);
+    const room = server.rooms.get(roomId)!;
+    const line = room.get(ana.s.selfId)!.socket;
+    room.delete(ana.s.selfId);
+    line.onclose?.({});
+    await time.until(() => ana.s.view().phase === "live", 30_000);
+    await run(host, { cmd: "rect", at: 2 });
+    await time.until(() => ana.e.model.length === 2);
+    expect(ana.e.model).toEqual(host.e.model);
+  });
+});
+
 describe("a guest that keeps asking for the model", () => {
   it("does not get the model queued again while the last is still being sent, so the host's commands are never crowded out", async () => {
     const { host, ana } = await start();
@@ -813,9 +893,10 @@ describe("the host's key", () => {
   const FINGERPRINT = /^[0-9A-F]{4}( [0-9A-F]{4}){3}$/;
 
   /** a snapshot piece for everyone, as a host (or someone posing as one) with `key` would send it */
+  let lastCtr = 0;
   async function signedSnap(key: Awaited<ReturnType<typeof makeHostKey>> | null, model: unknown[], seq = 0, sign = true) {
     const [data] = await packSnapshot(JSON.stringify(model));
-    const value: Record<string, unknown> = { to: "0".repeat(26), sid: "abcd1234", i: 0, n: 1, data, seq, room: "Fake", ...(key ? { key: key.pub } : {}) };
+    const value: Record<string, unknown> = { to: "0".repeat(26), sid: "abcd1234", i: 0, n: 1, data, seq, room: "Fake", lane: 1, ctr: ++lastCtr, ...(key ? { key: key.pub } : {}) };
     return key && sign ? { ...value, sig: await key.sign(signedText(roomId, "snap", value)) } : value;
   }
 
@@ -869,10 +950,10 @@ describe("the host's key", () => {
   });
 
   it("keeps the first key it was given: a second model with another key changes nothing, and tells the person", async () => {
-    const mallory = await rawGuest();
+    const mallory = await rawGuest(hostId);
     const ana = member("Ana", "guest");
     await Promise.all([ana.s.connect(), time.step()]);
-    // the person first in the room is taken for the host until a model comes: its key is the one kept (people compare fingerprints)
+    // the one holding the host's id is taken for the host until a model comes: its key is the one kept (people compare fingerprints)
     const hers = await makeHostKey();
     mallory.send("snap", await signedSnap(hers, [{ cmd: "mine" }]));
     await time.until(() => ana.s.view().phase === "live");
@@ -886,7 +967,7 @@ describe("the host's key", () => {
   });
 
   it("gives up on a model with no key and tells the person to ask the host to update", async () => {
-    const mallory = await rawGuest();
+    const mallory = await rawGuest(hostId);
     const ana = member("Ana", "guest");
     await Promise.all([ana.s.connect(), time.step()]);
     mallory.send("snap", await signedSnap(null, []));
@@ -897,7 +978,7 @@ describe("the host's key", () => {
   });
 
   it("does not take a model signed with a key that does not match the one it carries", async () => {
-    const mallory = await rawGuest();
+    const mallory = await rawGuest(hostId);
     const ana = member("Ana", "guest");
     await Promise.all([ana.s.connect(), time.step()]);
     const a = await makeHostKey();

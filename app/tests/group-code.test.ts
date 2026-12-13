@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CODE_ALPHABET, CODE_LENGTH, encodeUlidBytes, generateCode, normalizeCode, roomIdFor } from "../src/group/code";
+import { CODE_ALPHABET, CODE_LENGTH, encodeUlidBytes, generateCode, hostIdFor, normalizeCode, roomIdFor } from "../src/group/code";
 import { ULID_RE } from "../src/group/wire";
 
 describe("room codes", () => {
@@ -34,6 +34,14 @@ describe("room codes", () => {
     expect(await roomIdFor("ABC234")).toBe(a);
     expect(await roomIdFor("ABC235")).not.toBe(a);
     expect(a).toMatch(/^[0-9A-Z]{26}$/); // what partyparrot's /p/<room> route accepts
+  });
+
+  it("works the host's id out from the code too: the same everywhere, and not the room's address", async () => {
+    const h = await hostIdFor("ABC234");
+    expect(h).toMatch(ULID_RE);
+    expect(await hostIdFor("ABC234")).toBe(h);
+    expect(await hostIdFor("ABC235")).not.toBe(h);
+    expect(h).not.toBe(await roomIdFor("ABC234"));
   });
 
   it("writes 16 bytes as 26 ULID characters", () => {
