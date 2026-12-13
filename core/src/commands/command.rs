@@ -1485,6 +1485,8 @@ pub enum Command {
     /// chrome, light / lamp; anything else is paint.
     /// `roughness` 0..1, `metalness` 0..1, `glass`, `emission`: how it looks
     /// in renders (and the viewport's physically based style).
+    /// `roughness_map`, `metalness_map`, `normal_map`: pictures of a PBR set (PNG or JPEG data: URLs; "" takes one
+    /// off) laid the way the material's own picture is; `normal_strength` 0..4 scales the normal map's bumps.
     Material {
         name: String,
         #[serde(default)]
@@ -1497,6 +1499,14 @@ pub enum Command {
         glass: Option<bool>,
         #[serde(default)]
         emission: Option<f32>,
+        #[serde(default)]
+        roughness_map: Option<String>,
+        #[serde(default)]
+        metalness_map: Option<String>,
+        #[serde(default)]
+        normal_map: Option<String>,
+        #[serde(default)]
+        normal_strength: Option<f32>,
     },
     /// Is Blender installed? Where it is and its version (the person's own command: it runs a program).
     BlenderInfo {

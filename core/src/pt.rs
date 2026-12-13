@@ -31,8 +31,32 @@ struct Mat {
     kind: Kind,
     color: Vec3,
     rough: f32,
+    /// 0 dielectric .. 1 metal (a scalar from the material, or 1 for a metal by name)
+    metal: f32,
     /// texture: index into `textures`, and its planar mapping
     tex: Option<(usize, Vec3, Vec3, Vec3, f32, f32)>,
+    /// the PBR set's pictures, laid the way `tex` is
+    maps: Option<MatMaps>,
+}
+
+/// A material's roughness, metalness and normal pictures (indices into `textures`). A roughness or metalness picture
+/// multiplies the material's scalar (full when it has none).
+#[derive(Clone, Copy, Debug)]
+struct MatMaps {
+    rough: Option<usize>,
+    metal: Option<usize>,
+    normal: Option<usize>,
+    strength: f32,
+}
+
+/// What a point of a surface is made of.
+struct Surf {
+    kind: Kind,
+    albedo: Vec3,
+    rough: f32,
+    metal: f32,
+    /// the normal the light sees: the face's, bent by a normal map
+    normal: Vec3,
 }
 
 struct Texture {
@@ -47,6 +71,15 @@ impl Texture {
         let x = ((fu * self.w as f32) as usize).min(self.w - 1);
         let y = (((1.0 - fv) * self.h as f32) as usize).min(self.h - 1);
         self.px[y * self.w + x]
+    }
+}
+
+impl Texture {
+    /// Pixels of a decoded picture: colours are sRGB (made linear); roughness, metalness and normal maps are data, kept as they are.
+    fn of(img: &image::RgbImage, srgb: bool) -> Texture {
+        let f = |v: u8| if srgb { srgb_to_linear(v as f32 / 255.0) } else { v as f32 / 255.0 };
+        let px = img.pixels().map(|p| Vec3::new(f(p[0]), f(p[1]), f(p[2]))).collect();
+        Texture { w: img.width() as usize, h: img.height() as usize, px }
     }
 }
 
@@ -435,29 +468,25 @@ fn build_scene(m: &Model, o: &PtOpts) -> Scene {
                 _ => kind_of(&name),
             };
             let lin = Vec3::new(srgb_to_linear(color[0]), srgb_to_linear(color[1]), srgb_to_linear(color[2]));
-            // a texture, if the material has an image
-            let tex = m.find_material(&name).and_then(|mm| mm.texture.as_ref()).and_then(|t| {
-                let idx = match tex_by_name.get(&name) {
-                    Some(i) => *i,
-                    None => {
-                        use base64::Engine as _;
-                        let b64 = t.data.split_once(',')?.1;
-                        let bytes = base64::engine::general_purpose::STANDARD.decode(b64).ok()?;
-                        let img = match crate::safety::decode_image(&bytes, None) {
-                            Ok(i) => i,
-                            Err(e) => {
-                                crate::safety::note_skipped(&name, &format!("{e}; it is drawn in its plain color"));
-                                return None;
-                            }
-                        };
-                        // the tracer keeps three floats a pixel: never more than 2048 on a side
-                        let img = if img.width().max(img.height()) > 2048 { img.thumbnail(2048, 2048) } else { img }.to_rgb8();
-                        let px = img.pixels().map(|p| Vec3::new(srgb_to_linear(p[0] as f32 / 255.0), srgb_to_linear(p[1] as f32 / 255.0), srgb_to_linear(p[2] as f32 / 255.0))).collect();
-                        textures.push(Texture { w: img.width() as usize, h: img.height() as usize, px });
-                        tex_by_name.insert(name.clone(), textures.len() - 1);
-                        textures.len() - 1
+            // a texture, if the material has an image, and the PBR set's pictures laid the same way
+            let mut load = |key: String, data: &str, srgb: bool| -> Option<usize> {
+                if let Some(i) = tex_by_name.get(&key) {
+                    return Some(*i);
+                }
+                // the tracer keeps three floats a pixel: never more than `MAX_RENDER_SIDE` on a side
+                let img = match crate::texmap::decode_capped(data) {
+                    Ok(i) => i,
+                    Err(e) => {
+                        crate::safety::note_skipped(&name, &format!("{e}; it is drawn in its plain color"));
+                        return None;
                     }
                 };
+                textures.push(Texture::of(&img, srgb));
+                tex_by_name.insert(key, textures.len() - 1);
+                Some(textures.len() - 1)
+            };
+            let tex = mm.and_then(|mm| mm.texture.as_ref()).and_then(|t| {
+                let idx = load(name.clone(), &t.data, true)?;
                 // planar mapping as the viewport does it
                 let (tu, tv, origin) = match t.project {
                     Some(dir) => {
@@ -471,11 +500,20 @@ fn build_scene(m: &Model, o: &PtOpts) -> Scene {
                 };
                 Some((idx, tu.as_vec3(), tv.as_vec3(), origin.as_vec3(), t.width.max(1e-6) as f32, t.height.max(1e-6) as f32))
             });
+            // the maps only mean something where the material's picture gives them their place
+            let maps = mm.and_then(|mm| mm.maps.as_ref()).filter(|_| tex.is_some()).map(|k| MatMaps {
+                rough: k.roughness.as_deref().and_then(|d| load(format!("{name}#rough"), d, false)),
+                metal: k.metalness.as_deref().and_then(|d| load(format!("{name}#metal"), d, false)),
+                normal: k.normal.as_deref().and_then(|d| load(format!("{name}#normal"), d, false)),
+                strength: k.normal_strength,
+            });
             let rough = mm.and_then(|x| x.roughness).unwrap_or(match kind {
                 Kind::Metal => 0.3,
+                _ if maps.is_some_and(|k| k.rough.is_some()) => 1.0,
                 _ => 0.6,
             });
-            mats.push(Mat { kind, color: lin, rough, tex });
+            let metal = mm.and_then(|x| x.metalness).unwrap_or(if kind == Kind::Metal { 1.0 } else if maps.is_some_and(|k| k.metal.is_some()) { 1.0 } else { 0.0 });
+            mats.push(Mat { kind, color: lin, rough, metal, tex, maps });
             (mats.len() - 1) as u32
         });
         for t in crate::geom::triangulate(&f.outer, &f.holes, f.normal) {
@@ -566,16 +604,46 @@ fn sky(d: Vec3, sun: Vec3) -> Vec3 {
     (base + Vec3::new(1.0, 0.9, 0.75) * glow) * 0.55
 }
 
+/// The face normal `n` bent by a tangent-space normal map sample `rgb` (0..1, OpenGL: green is up the picture). The
+/// tangent runs along the picture's u axis `tu` and the bitangent along its v axis `tv`, as the planar mapping lays
+/// the picture (the same tangents a UV-based importer would make from those coordinates).
+fn bump(n: Vec3, tu: Vec3, tv: Vec3, rgb: Vec3, strength: f32) -> Vec3 {
+    let t = (tu - n * tu.dot(n)).normalize_or_zero();
+    if t == Vec3::ZERO {
+        return n;
+    }
+    let mut b = n.cross(t);
+    if b.dot(tv) < 0.0 {
+        b = -b;
+    }
+    let c = rgb * 2.0 - Vec3::ONE;
+    let local = Vec3::new(c.x * strength, c.y * strength, c.z.max(0.05));
+    (t * local.x + b * local.y + n * local.z).normalize_or_zero()
+}
+
 impl Scene {
-    fn material_at(&self, ti: usize, p: Vec3) -> (Kind, Vec3, f32) {
+    /// What the surface is at `p` on triangle `ti`, with `n` the face's normal on the side the ray sees.
+    fn material_at(&self, ti: usize, p: Vec3, n: Vec3) -> Surf {
         let tr = &self.bvh.tris[ti];
         let m = &self.mats[tr.mat as usize];
-        let mut c = m.color;
+        let mut s = Surf { kind: m.kind, albedo: m.color, rough: m.rough, metal: m.metal, normal: n };
         if let Some((idx, tu, tv, origin, w, h)) = m.tex {
             let q = p - origin;
-            c = self.textures[idx].sample(q.dot(tu) / w, q.dot(tv) / h);
+            let (u, v) = (q.dot(tu) / w, q.dot(tv) / h);
+            s.albedo = self.textures[idx].sample(u, v);
+            if let Some(k) = m.maps {
+                if let Some(i) = k.rough {
+                    s.rough *= self.textures[i].sample(u, v).y;
+                }
+                if let Some(i) = k.metal {
+                    s.metal *= self.textures[i].sample(u, v).z;
+                }
+                if let Some(i) = k.normal {
+                    s.normal = bump(n, tu, tv, self.textures[i].sample(u, v), k.strength);
+                }
+            }
         }
-        (m.kind, c, m.rough)
+        s
     }
 
     /// Light arriving straight from the sun at `p` (glass lets it through, tinted).
@@ -611,18 +679,18 @@ impl Scene {
             // the model, or the ground plane under it
             let hit = self.bvh.hit(o, d, 1e30);
             let tg = if d.z < -1e-6 && !self.studio && self.ground { (self.ground_z - o.z) / d.z } else { f32::MAX };
-            let (t, n, kind, albedo, rough) = match hit {
+            let (t, n, shade_n, kind, albedo, rough, metal_amt) = match hit {
                 Some((t, ti)) if t < tg => {
                     let tr = &self.bvh.tris[ti];
                     let p = o + d * t;
-                    let (k, c, rr) = self.material_at(ti, p);
                     let mut n = tr.n;
-                    if k != Kind::Glass && n.dot(d) > 0.0 {
+                    if self.mats[tr.mat as usize].kind != Kind::Glass && n.dot(d) > 0.0 {
                         n = -n; // shade the side we see
                     }
-                    (t, n, k, c, rr)
+                    let s = self.material_at(ti, p, n);
+                    (t, n, s.normal, s.kind, s.albedo, s.rough, s.metal)
                 }
-                _ if tg > 1e-4 && tg < f32::MAX => (tg, Vec3::Z, Kind::Paint, self.ground_color, 0.9),
+                _ if tg > 1e-4 && tg < f32::MAX => (tg, Vec3::Z, Vec3::Z, Kind::Paint, self.ground_color, 0.9, 0.0),
                 _ if self.studio => {
                     // a dim, neutral room around the set
                     l += beta * Vec3::splat(0.035);
@@ -642,7 +710,7 @@ impl Scene {
             let p = o + d * t;
             if depth == 0 {
                 first_albedo = albedo;
-                first_n = n;
+                first_n = shade_n;
             }
             match kind {
                 Kind::Light => {
@@ -666,15 +734,17 @@ impl Scene {
                 }
                 _ => {}
             }
-            let metal = kind == Kind::Metal;
+            // shading uses the normal map's bent normal `ns`; rays are placed by the face's own normal `n`
+            let ns = shade_n;
+            let metal = metal_amt;
             let a = (rough * rough).max(0.02);
-            let f0 = if metal { albedo } else { Vec3::splat(0.04) };
-            let diffuse = if metal { Vec3::ZERO } else { albedo };
+            let f0 = Vec3::splat(0.04).lerp(albedo, metal);
+            let diffuse = albedo * (1.0 - metal);
             let wo = -d;
-            let nwo = n.dot(wo).max(1e-4);
+            let nwo = ns.dot(wo).max(1e-4);
             // direct sun (none in a studio)
-            let cs = if self.studio { 0.0 } else { n.dot(sun) };
-            if cs > 0.0 {
+            let cs = if self.studio { 0.0 } else { ns.dot(sun) };
+            if cs > 0.0 && n.dot(sun) > 0.0 {
                 // jitter within the sun disk for soft shadows
                 let (tu, tv) = frame(sun);
                 let rad = (1.0 - SUN_COS * SUN_COS).sqrt();
@@ -682,7 +752,7 @@ impl Scene {
                 let vis = self.sun_visible(p + n * 1e-3, jit);
                 if vis != Vec3::ZERO {
                     let h = (sun + wo).normalize();
-                    let nh = n.dot(h).max(0.0);
+                    let nh = ns.dot(h).max(0.0);
                     let fr = schlick(f0, h.dot(wo).max(0.0));
                     let spec = fr * (ggx_d(nh, a) * smith_g1(nwo, a) * smith_g1(cs, a) / (4.0 * nwo * cs).max(1e-6));
                     let kd = (Vec3::ONE - fr) * diffuse / std::f32::consts::PI;
@@ -690,24 +760,24 @@ impl Scene {
                 }
             }
             // next direction: diffuse or specular lobe
-            let p_spec = if metal { 1.0 } else { 0.25 };
+            let p_spec = 0.25 + 0.75 * metal;
             let wi = if r.f() < p_spec {
                 // sample a GGX microfacet normal
                 let (u1, u2) = (r.f(), r.f());
                 let th = (a * (u1 / (1.0 - u1).max(1e-6)).sqrt()).atan();
                 let ph = std::f32::consts::TAU * u2;
-                let (tu, tv) = frame(n);
-                let h = (tu * (th.sin() * ph.cos()) + tv * (th.sin() * ph.sin()) + n * th.cos()).normalize();
+                let (tu, tv) = frame(ns);
+                let h = (tu * (th.sin() * ph.cos()) + tv * (th.sin() * ph.sin()) + ns * th.cos()).normalize();
                 d - h * 2.0 * d.dot(h)
             } else {
-                cosine_dir(n, r)
+                cosine_dir(ns, r)
             };
-            let ci = n.dot(wi);
-            if ci <= 0.0 {
+            let ci = ns.dot(wi);
+            if ci <= 0.0 || n.dot(wi) <= 0.0 {
                 break;
             }
             let h = (wi + wo).normalize();
-            let nh = n.dot(h).max(0.0);
+            let nh = ns.dot(h).max(0.0);
             let hw = h.dot(wo).max(1e-6);
             let pdf_spec = ggx_d(nh, a) * nh / (4.0 * hw);
             let pdf = p_spec * pdf_spec + (1.0 - p_spec) * ci / std::f32::consts::PI;

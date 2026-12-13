@@ -65,7 +65,7 @@ pub const MAX_VIEWPORTS_UNTRUSTED: usize = 2_000;
 /// `sheet_table_paste`, in bytes.
 pub const MAX_SHEET_TEXT_BYTES_UNTRUSTED: usize = 96 * 1024;
 pub const MAX_PASTE_BYTES_UNTRUSTED: usize = 2 << 20;
-const DATA_KEYS: [&str; 7] = ["data", "photo", "text", "skin", "background", "style", "rings"];
+const DATA_KEYS: [&str; 10] = ["data", "photo", "text", "skin", "background", "style", "rings", "roughness_map", "metalness_map", "normal_map"];
 
 #[derive(Clone, Debug)]
 pub enum Caller {

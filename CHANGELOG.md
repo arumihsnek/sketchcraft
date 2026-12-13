@@ -7,6 +7,13 @@ What changed in each SketchCraft release, newest first. The format follows
 ## [Unreleased]
 
 ### Added
+- **Roughness, metalness and normal maps (Refs #44).** A material with a picture can carry the other pictures of a free PBR
+  set (ambientCG, Poly Haven). The photoreal renderer uses them (a GGX surface whose roughness and metalness vary across the
+  picture, and a normal map with tangents from the picture's own layout), they go into .glb as the metallic-roughness and
+  normal pictures (so Render with Blender builds a Principled BSDF from them), and a metalness number between 0 and 1 now
+  blends dielectric and metal instead of switching at one half. Agents and plugins set them with
+  `material {roughness_map, metalness_map, normal_map, normal_strength}`, within what `material` already allows. Files from
+  before them open unchanged.
 - **Scratchpad (#686).** Window > Scratchpad (or Sketch in the view bar) opens a panel beside the model to think on
   paper: pen and eraser, six colours that follow the skin, four widths, Undo stroke, and Clear (which asks first).
   Resize it by dragging its edge or with the arrow keys; Export PNG or SVG. Sketches are temporary: a new or opened model

@@ -422,12 +422,53 @@ pub struct Material {
     /// glows (a lamp, a screen): how bright, 0..100
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "unit_range::emission")]
     pub emission: Option<f32>,
+    /// pictures that vary the finish across the surface (a free PBR set: roughness, metalness, normal)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub maps: Option<PbrMaps>,
+}
+
+/// The most a normal map's bumps are scaled by.
+pub const MAX_NORMAL_STRENGTH: f32 = 4.0;
+
+/// The pictures of a PBR set that sit on top of a material's colour and finish, each a PNG or JPEG data: URL laid the
+/// way the material's own picture is (so a set's colour, roughness and normal pictures line up). Roughness is read from
+/// the picture's green channel (a grey picture is the same in all of them), metalness from its blue, the normal map as
+/// a tangent-space RGB picture (OpenGL, +Y up); each is multiplied into the material's scalar `roughness`/`metalness`
+/// (none: 1) so the scalar still dials the set up or down.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PbrMaps {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub roughness: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metalness: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub normal: Option<String>,
+    /// how strongly the normal map bends the surface: 0 flat .. 4; 1 as drawn
+    #[serde(default = "one", skip_serializing_if = "is_one", deserialize_with = "unit_range::normal_strength")]
+    pub normal_strength: f32,
+}
+
+impl Default for PbrMaps {
+    fn default() -> Self {
+        PbrMaps { roughness: None, metalness: None, normal: None, normal_strength: 1.0 }
+    }
+}
+
+impl PbrMaps {
+    pub fn is_empty(&self) -> bool {
+        self.roughness.is_none() && self.metalness.is_none() && self.normal.is_none()
+    }
+
+    /// The pictures it holds, with the name each goes by in messages.
+    fn pictures_mut(&mut self) -> [(&'static str, &mut Option<String>); 3] {
+        [("roughness map", &mut self.roughness), ("metalness map", &mut self.metalness), ("normal map", &mut self.normal)]
+    }
 }
 
 impl Default for Material {
     fn default() -> Self {
         // solid unless asked: a derived default would make new materials invisible
-        Material { color: [0.8, 0.8, 0.8], texture: None, opacity: 1.0, roughness: None, metalness: None, glass: None, emission: None }
+        Material { color: [0.8, 0.8, 0.8], texture: None, opacity: 1.0, roughness: None, metalness: None, glass: None, emission: None, maps: None }
     }
 }
 
@@ -2735,7 +2776,7 @@ impl Model {
     /// Anything `clamp_colours` would change, here or in a definition at any depth.
     fn colours_out_of_range(&self) -> bool {
         let off = |x: f32| !(0.0..=1.0).contains(&x);
-        self.materials.values().any(|m| m.color.iter().any(|c| off(*c)) || off(m.opacity) || m.roughness.is_some_and(off) || m.metalness.is_some_and(off) || m.emission.is_some_and(|e| !(0.0..=100.0).contains(&e)))
+        self.materials.values().any(|m| m.color.iter().any(|c| off(*c)) || off(m.opacity) || m.roughness.is_some_and(off) || m.metalness.is_some_and(off) || m.emission.is_some_and(|e| !(0.0..=100.0).contains(&e)) || m.maps.as_ref().is_some_and(|k| !(0.0..=MAX_NORMAL_STRENGTH).contains(&k.normal_strength)))
             || self.tag_colors.values().any(|c| c.iter().any(|x| off(*x)))
             || self.definitions.values().any(|d| d.model.colours_out_of_range())
     }
@@ -2750,6 +2791,9 @@ impl Model {
                 *x = x.filter(|v| !v.is_nan()).map(|v| v.clamp(0.0, 1.0));
             }
             m.emission = m.emission.filter(|v| !v.is_nan()).map(|v| v.clamp(0.0, 100.0));
+            if let Some(k) = &mut m.maps {
+                k.normal_strength = if k.normal_strength.is_nan() { 1.0 } else { k.normal_strength.clamp(0.0, MAX_NORMAL_STRENGTH) };
+            }
         };
         self.materials.values_mut().for_each(fix);
         for c in self.tag_colors.values_mut() {
@@ -3562,7 +3606,7 @@ impl Model {
         }
         // a colour or finish that isn't a number would be saved as null, and the file would not open again
         let fin = |x: f32| x.is_finite();
-        let mat_ok = |m: &Material| m.color.iter().all(|&c| fin(c)) && fin(m.opacity) && m.roughness.is_none_or(fin) && m.metalness.is_none_or(fin) && m.emission.is_none_or(fin);
+        let mat_ok = |m: &Material| m.color.iter().all(|&c| fin(c)) && fin(m.opacity) && m.roughness.is_none_or(fin) && m.metalness.is_none_or(fin) && m.emission.is_none_or(fin) && m.maps.as_ref().is_none_or(|k| fin(k.normal_strength));
         if !self.materials.values().all(mat_ok) || !self.definitions.values().all(|d| d.model.materials.values().all(mat_ok)) {
             return bad("a material's colour");
         }
@@ -3683,7 +3727,7 @@ impl Model {
     /// Whether this model, or a component inside it at any depth (up to `MAX_NEST`), holds a picture over the limits.
     fn has_oversize_picture(&self, depth: usize) -> bool {
         let bad = |d: &str| crate::safety::picture_too_big(d).is_some();
-        self.materials.values().any(|m| m.texture.as_ref().is_some_and(|t| bad(&t.data)))
+        self.materials.values().any(|m| m.texture.as_ref().is_some_and(|t| bad(&t.data)) || m.maps.as_ref().is_some_and(|k| [&k.roughness, &k.metalness, &k.normal].into_iter().flatten().any(|d| bad(d))))
             || self.views.iter().any(|v| v.photo.as_deref().is_some_and(bad))
             || (depth < crate::nesting::MAX_NEST && self.definitions.values().any(|d| d.model.has_oversize_picture(depth + 1)))
     }
@@ -3695,6 +3739,14 @@ impl Model {
             if let Some((w, h)) = m.texture.as_ref().and_then(|t| bad(&t.data)) {
                 m.texture = None;
                 out.push(format!("texture {k}: {w} x {h} pixels"));
+            }
+            if let Some(maps) = m.maps.as_mut() {
+                for (what, slot) in maps.pictures_mut() {
+                    if let Some((w, h)) = slot.as_deref().and_then(bad) {
+                        *slot = None;
+                        out.push(format!("{what} of {k}: {w} x {h} pixels"));
+                    }
+                }
             }
         }
         for v in self.views.iter_mut() {
@@ -4220,6 +4272,10 @@ mod unit_range {
     }
     pub fn optional<'de, D: Deserializer<'de>>(d: D) -> Result<Option<f32>, D::Error> {
         Ok(Option::<f32>::deserialize(d)?.filter(|x| !x.is_nan()).map(|x| x.clamp(0.0, 1.0)))
+    }
+    pub fn normal_strength<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+        let x = f32::deserialize(d)?;
+        Ok(if x.is_nan() { 1.0 } else { x.clamp(0.0, super::MAX_NORMAL_STRENGTH) })
     }
     pub fn emission<'de, D: Deserializer<'de>>(d: D) -> Result<Option<f32>, D::Error> {
         Ok(Option::<f32>::deserialize(d)?.filter(|x| !x.is_nan()).map(|x| x.clamp(0.0, 100.0)))
