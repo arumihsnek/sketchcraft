@@ -139,6 +139,35 @@ impl Engine {
                 mat.maps = (!maps.is_empty()).then_some(maps);
                 json!({"material": name})
             }
+            Command::Hdri { data, rotation, strength, clear } => {
+                if clear {
+                    self.model.hdri = None;
+                    return Ok(json!({"hdri": null}));
+                }
+                // the file is read through before anything changes: a refusal leaves the model as it was
+                let mut hdri = match (&data, self.model.hdri.clone()) {
+                    (Some(_), _) => crate::model::Hdri { data: "".into(), rotation: 0.0, strength: 1.0 },
+                    (None, Some(h)) => h,
+                    (None, None) => bail!("give the HDRI picture (data)"),
+                };
+                let mut size = None;
+                if let Some(d) = data {
+                    let bytes = crate::hdri::decode_data(&d)?;
+                    let hdr = crate::hdri::parse(&bytes)?;
+                    size = Some([hdr.w, hdr.h]);
+                    use base64::Engine as _;
+                    hdri.data = base64::engine::general_purpose::STANDARD.encode(&bytes).into();
+                }
+                if let Some(r) = rotation {
+                    hdri.rotation = if r.is_finite() { r.rem_euclid(360.0) } else { 0.0 };
+                }
+                if let Some(s) = strength {
+                    hdri.strength = if s.is_finite() { s.clamp(0.0, crate::hdri::MAX_STRENGTH) } else { 1.0 };
+                }
+                let reply = json!({"hdri": {"rotation": hdri.rotation, "strength": hdri.strength, "size": size}});
+                self.model.hdri = Some(hdri);
+                reply
+            }
             other => unreachable!("command routed to the wrong group: {other:?}"),
         })
     }

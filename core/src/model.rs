@@ -427,6 +427,20 @@ pub struct Material {
     pub maps: Option<PbrMaps>,
 }
 
+/// A Radiance .hdr picture (equirectangular) the photoreal renders are lit by: see `hdri`. The picture is kept in the file as
+/// base64 text, so the model is self-contained.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Hdri {
+    /// the .hdr file, base64 (shared, so an undo step keeps it without copying it)
+    pub data: std::sync::Arc<str>,
+    /// degrees the picture is turned counter-clockwise (seen from above)
+    #[serde(default, deserialize_with = "unit_range::rotation")]
+    pub rotation: f32,
+    /// how strong its light is: 0 .. `hdri::MAX_STRENGTH`, 1 as the picture says
+    #[serde(default = "one", deserialize_with = "unit_range::hdri_strength")]
+    pub strength: f32,
+}
+
 /// The most a normal map's bumps are scaled by.
 pub const MAX_NORMAL_STRENGTH: f32 = 4.0;
 
@@ -523,6 +537,9 @@ pub struct Model {
     /// the ready-made setting it's in ("studio" lights renders differently)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub environment: Option<String>,
+    /// an HDRI the renders are lit by (and that shows behind the model) in place of the plain sky
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hdri: Option<Hdri>,
     /// a color per tag (for Color by tag)
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty", deserialize_with = "unit_range::colours")]
     pub tag_colors: BTreeMap<String, [f32; 3]>,
@@ -3749,6 +3766,11 @@ impl Model {
                 }
             }
         }
+        // a file from outside may hold an HDRI over the size a command takes (the renders read it with the same limits)
+        if self.hdri.as_ref().is_some_and(|h| h.data.len() > crate::hdri::MAX_FILE_BYTES / 3 * 4 + 16) {
+            self.hdri = None;
+            out.push("HDRI: over the size limit".to_string());
+        }
         for v in self.views.iter_mut() {
             if let Some((w, h)) = v.photo.as_deref().and_then(bad) {
                 v.photo = None;
@@ -3828,7 +3850,7 @@ impl Model {
     /// test compares them with real files), so the open limit has room over this limit.
     pub fn size_estimate(&self) -> usize {
         let faces: usize = self.faces.values().map(|f| 80 + 10 * f.outer.len() + f.holes.iter().map(|h| 10 * h.len() + 4).sum::<usize>() + f.material.as_ref().map_or(0, |m| jl(m) + 4) + f.data_estimate()).sum();
-        let mats: usize = self.materials.iter().map(|(k, m)| jl(k) + 200 + m.texture.as_ref().map_or(0, |t| jl(&t.data) + 200)).sum();
+        let mats: usize = self.materials.iter().map(|(k, m)| jl(k) + 200 + m.texture.as_ref().map_or(0, |t| jl(&t.data) + 200) + m.maps.as_ref().map_or(0, |k| [&k.roughness, &k.metalness, &k.normal].into_iter().flatten().map(|d| jl(d) + 20).sum::<usize>())).sum();
         let clouds: usize = self.clouds.values().map(|c| jl(&c.name) + 128 + (4 * c.points.len() + c.colors.len()) * 4 / 3 + 8).sum();
         let views: usize = self.views.iter().map(|v| 320 + jl(&v.name) + v.photo.as_ref().map_or(0, |p| jl(p)) + v.style.as_ref().map_or(0, jsz) + v.tags.as_ref().map_or(0, |t| t.keys().map(|k| jl(k) + 12).sum()) + v.hidden.as_ref().map_or(0, |h| 12 * h.len()) + v.only.as_ref().map_or(0, |o| 12 * o.len())).sum();
         let anns: usize = self.annotations.iter().map(|a| 260 + if let Annotation::Text { text, .. } = a { jl(text) } else { 0 }).sum();
@@ -3847,6 +3869,7 @@ impl Model {
             + self.classes.values().map(|c| jl(c) + 30).sum::<usize>()
             + self.sections.iter().map(|s| 280 + jl(&s.name)).sum::<usize>()
             + self.environment.as_ref().map_or(0, |e| jl(e) + 20)
+            + self.hdri.as_ref().map_or(0, |h| jl(&h.data) + 80)
             + jl(&self.units)
             + self.sheets.values().map(|s| 400 + 2 * s.text_bytes()).sum::<usize>()
             + self.sheet_items.values().map(|i| i.size_estimate()).sum::<usize>()
@@ -4276,6 +4299,14 @@ mod unit_range {
     pub fn normal_strength<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
         let x = f32::deserialize(d)?;
         Ok(if x.is_nan() { 1.0 } else { x.clamp(0.0, super::MAX_NORMAL_STRENGTH) })
+    }
+    pub fn rotation<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+        let x = f32::deserialize(d)?;
+        Ok(if x.is_finite() { x.rem_euclid(360.0) } else { 0.0 })
+    }
+    pub fn hdri_strength<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+        let x = f32::deserialize(d)?;
+        Ok(if x.is_nan() { 1.0 } else { x.clamp(0.0, crate::hdri::MAX_STRENGTH) })
     }
     pub fn emission<'de, D: Deserializer<'de>>(d: D) -> Result<Option<f32>, D::Error> {
         Ok(Option::<f32>::deserialize(d)?.filter(|x| !x.is_nan()).map(|x| x.clamp(0.0, 100.0)))

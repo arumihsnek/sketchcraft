@@ -21,6 +21,14 @@ fn ok(e: &mut Engine, v: Value) -> Value {
 }
 
 /// A model with something in every field of `Model` (what the commands can't make is patched in as JSON).
+/// A 16 x 8 Radiance picture (flat scanlines), as the data URL the `hdri` command takes.
+fn tiny_hdri() -> String {
+    use base64::Engine as _;
+    let mut bytes = b"#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 8 +X 16\n".to_vec();
+    bytes.extend((0..16 * 8).flat_map(|_| [128u8, 100, 90, 129]));
+    format!("data:application/octet-stream;base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes))
+}
+
 fn full_model() -> Engine {
     let mut e = Engine::new();
     let f = ok(&mut e, json!({"cmd": "rect", "from": [0, 0, 0], "to": [2, 2, 0]}))["face"].clone();
@@ -35,6 +43,7 @@ fn full_model() -> Engine {
     ok(&mut e, json!({"cmd": "dimension", "from": [0, 0, 0], "to": [2, 0, 0], "offset": [0, -1, 0]}));
     ok(&mut e, json!({"cmd": "text", "at": [1, 1, 0], "text": "Hello"}));
     ok(&mut e, json!({"cmd": "units", "units": "ft"}));
+    ok(&mut e, json!({"cmd": "hdri", "data": tiny_hdri(), "rotation": 30.0, "strength": 1.5}));
     let inst = made["instance"].clone();
     let mut v = serde_json::to_value(&e.model).unwrap();
     v["environment"] = json!("studio");

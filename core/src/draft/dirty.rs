@@ -359,6 +359,8 @@ pub fn changes(before: &Model, after: &Model) -> Dirty {
         active_group: _,
         tags,
         environment,
+        // light for renders: never drawn on paper
+        hdri: _,
         tag_colors,
         // a lock changes what can be edited, not what is drawn
         locked_tags: _,

@@ -304,6 +304,12 @@ pub fn start(s: Setup) -> Result<Job> {
         "eye": s.eye, "target": s.target, "fov": s.fov, "sun": s.sun,
         "width": s.width, "height": s.height, "samples": s.samples,
     });
+    // an HDRI lights the world (and shows behind the model); the .hdr file goes beside the model for Blender to read
+    if let Some(h) = &s.model.hdri {
+        let file = dir.join("environment.hdr");
+        std::fs::write(&file, crate::hdri::decode_data(&h.data)?)?;
+        cfg["hdri"] = serde_json::json!({"path": file, "rotation": h.rotation, "strength": h.strength});
+    }
     if let (Some(o), Some(extra)) = (cfg.as_object_mut(), s.extra.as_object()) {
         for (k, v) in extra {
             o.insert(k.clone(), v.clone());
