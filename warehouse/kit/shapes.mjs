@@ -24,6 +24,11 @@ export const turnPoint = ([x, y], [cx, cy], deg) => {
 };
 /** the width and depth a set of plan points [[x, y]] spans: [dx, dy] */
 export const spanOf = (points) => [0, 1].map((i) => Math.max(...points.map((p) => p[i])) - Math.min(...points.map((p) => p[i])));
+/** the middle of a plan outline (the average of its corners): where a tapered `plan` scales about */
+export const planMiddle = (points) => [0, 1].map((i) => points.reduce((sum, p) => sum + p[i], 0) / points.length);
+/** a ring's sides around it and around its tube: few, so a life ring stays a hundred faces */
+const TORUS_SEGMENTS = 16;
+export const TORUS_TUBE_SEGMENTS = 6;
 const AXES = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
 // the faces `relief` can cut into: the two axes lying in the face (u, v), the axis through it (w) and which end of w it is (out)
 const FACES = {
@@ -144,13 +149,19 @@ export function makeKit() {
     },
     /** a plan-view outline ([[x, y]]) standing on z and pushed up h: boards cut to a shape (a wedge, a finger, a taper). `taper` scales the top
      *  face about the outline's middle (0.5: it narrows to half) so the sides lean: a cone-like tier, a pillow's dome */
-    plan(name, { points, z = 0, h, taper = 1, mat, rot }) {
-      const f = uid("f"), up = uid("t"), mid = [0, 1].map((i) => points.reduce((sum, p) => sum + p[i], 0) / points.length);
-      return part(name, [
+    plan(name, { points, z = 0, h, taper = 1, mat, rot, top }) {
+      const f = uid("f"), up = uid("t"), mid = planMiddle(points);
+      const base = [
         { cmd: "polygon", points: points.map(([x, y]) => r3([x, y, z])), as: f },
         { cmd: "pushpull", face: ref(f), distance: round(h), toward: AXES.z, as: up },
         ...(taper === 1 ? [] : [{ cmd: "scale", ids: [ref(up)], center: r3([...mid, z + h]), factor: round(taper) }]),
-      ], { mat, rot });
+      ];
+      const { body, after } = withFeatures(base, up, z + h, top);
+      return part(name, body, { mat, rot, after });
+    },
+    /** a solid ring (a donut) lying flat or stood up by `normal`: major = centre to the middle of the tube, minor = the tube's radius; a `sweep` under 360 makes a part ring */
+    torus(name, { at, major, minor, normal = AXES.z, sweep, mat, rot, segments = TORUS_SEGMENTS, tubeSegments = TORUS_TUBE_SEGMENTS }) {
+      return part(name, [{ cmd: "torus", center: r3(at), major: round(major), minor: round(minor), normal, segments, tube_segments: tubeSegments, ...(sweep ? { sweep } : {}) }], { mat, rot });
     },
     /** a board seen end-on, slanted: a strip from [u, z] to [u, z] in the plane across `across` ("x": the side view, u = y;
      *  "y": the front view, u = x), t thick across its run and `width` wide along the other axis, centred on `c`.
