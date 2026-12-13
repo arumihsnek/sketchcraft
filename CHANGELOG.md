@@ -15,6 +15,12 @@ What changed in each SketchCraft release, newest first. The format follows
   guest's Clear takes out only their own strokes, the host's takes out all, and a late joiner gets the pad with the model.
   An AI guest can draw on it through its control API.
 
+### Changed
+- **Scratchpad sketches kept with the model count as a change (Refs #686).** Temporary sketches (the default) never make
+  the model changed, so nothing asks about them when you close. With "Save sketches with the model" on, a stroke drawn,
+  cleared or switched on since the last save is an unsaved change: the browser asks before you leave, and autosave keeps the
+  sketches with the model.
+
 ### Fixed
 - **Runs on macOS 10.15 (Catalina) again (Refs #665).** On an older Mac whose web view is Safari 13 the app opened to a
   black window: the interface's script is lowered for the oldest web view it supports, and that was Safari 15, so

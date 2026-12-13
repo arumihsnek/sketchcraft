@@ -37,7 +37,7 @@ import { LiveLinkDialog, baseName, linkLine } from "./livelinkdialog";
 import { GroupDialog } from "./groupdialog";
 import { GroupBar } from "./groupbar";
 import { ScratchpadPanel } from "./scratchpad/panel";
-import { clampWidth, pad, setPadOpen, usePadUi } from "./scratchpad/store";
+import { clampWidth, pad, padNeedsSaving, padSaved, setPadOpen, usePadUi, writePadToModel } from "./scratchpad/store";
 import { enterRoom, leaveRoom, useRoom } from "./group/store";
 import type { RemoteView } from "./viewport/presence";
 import { Icons, Logo } from "./icons";
@@ -977,6 +977,8 @@ function ModelingApp() {
     if (autosavedRev.current === -1) autosavedRev.current = modelRevision();
     if (!autosaveMin) return;
     const id = window.setInterval(async () => {
+      // sketches kept with the model go into it first, so they count as a change (temporary ones never do)
+      if (padNeedsSaving() && !(await writePadToModel())) return;
       const r = modelRevision();
       if (r === autosavedRev.current) return;
       if (inWasm) {
@@ -986,7 +988,7 @@ function ModelingApp() {
         if (text && (await writeBrowserCopy(text)) !== null) autosavedRev.current = r;
       } else if (isModelPath(autosaveFile.current)) {
         const done = await exec({ cmd: "save", path: autosaveFile.current });
-        if (done.ok) autosavedRev.current = r;
+        if (done.ok) (autosavedRev.current = r, padSaved());
       }
     }, autosaveMin * 60_000);
     return () => window.clearInterval(id);

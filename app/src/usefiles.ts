@@ -10,7 +10,7 @@ import type { Reply, Scene } from "./engine";
 import { exec, inTauri, onMobileApp, type Vec3 } from "./engine";
 import { confirm } from "./ask";
 import { useLocale } from "./locale";
-import { writePadToModel } from "./scratchpad/store";
+import { padSaved, writePadToModel } from "./scratchpad/store";
 
 /** A new or reopened model: stop looking for what PhotoCraft and TextureCraft were going to send back. */
 const stopWatching = () => {
@@ -308,9 +308,11 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
         if (!path.toLowerCase().endsWith(".sketchcraft")) path += ".sketchcraft";
       }
       // the sketches go into the file when the person asked for that (and come out of it when they no longer do)
-      if (!(await writePadToModel())) say(tr("pad.tooBig"), true);
+      const sketchesKept = await writePadToModel();
+      if (!sketchesKept) say(tr("pad.tooBig"), true);
       const r = await run({ cmd: "save", path });
       if (r.ok) {
+        if (sketchesKept) padSaved();
         // Android: the file went to a document the system picker chose, which has no path to remember (⌘S asks again)
         if (!isStagedPath(path)) {
           setCurrentFile(path);

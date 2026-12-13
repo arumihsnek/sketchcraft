@@ -360,8 +360,11 @@ function ask<T>(msg: Record<string, unknown>): Promise<T> {
 }
 // The model lives only in this tab: leaving with changes not downloaded asks first (the browser's own "Leave site?").
 let unsaved = false;
+/** More that counts as unsaved besides the model (the scratchpad's sketches, when they are kept with the file). */
+let alsoUnsaved: () => boolean = () => false;
+export const setAlsoUnsaved = (probe: () => boolean) => void (alsoUnsaved = probe);
 if (inWasm) window.addEventListener("beforeunload", (e) => {
-  if (unsaved) e.preventDefault();
+  if (unsaved || alsoUnsaved()) e.preventDefault();
 });
 let lastRev = -1;
 

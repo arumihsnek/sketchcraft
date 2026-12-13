@@ -4,6 +4,7 @@ import { decodeFile, encodeFile, FILE_MAX_CHARS, FILE_VERSION, isNewerFile, MAX_
 import { MSG_BURST, MSG_REFILL_MS, PAD_FLUSH_MS, Scratchpad, STROKE_BURST, STROKE_REFILL_MS, type PadLink, type PadOut } from "../src/scratchpad/pad";
 import { strokePath, svgOf } from "../src/scratchpad/draw";
 import { newUlid } from "../src/group/wire";
+import { KeepTracker } from "../src/scratchpad/keep";
 
 const ME = newUlid();
 const ANA = newUlid();
@@ -491,5 +492,55 @@ describe("the picture out", () => {
     expect(svg).toContain('stroke="#E84545"');
     expect(svg).not.toContain("<script");
     expect(svg).toContain("&#34;&#62;&#60;script");
+  });
+});
+
+describe("when sketches count as a change", () => {
+  it("never, while they are temporary", () => {
+    const k = new KeepTracker();
+    k.strokesChanged();
+    expect(k.needsSaving).toBe(false);
+  });
+
+  it("when kept: a stroke since the last save is a change, and saving clears it", () => {
+    const k = new KeepTracker();
+    k.setKeep(true, 0);
+    expect(k.needsSaving).toBe(false);
+    k.strokesChanged();
+    expect(k.needsSaving).toBe(true);
+    k.saved(1);
+    expect(k.needsSaving).toBe(false);
+  });
+
+  it("switching it on is a change only when there is something to keep", () => {
+    const empty = new KeepTracker();
+    empty.setKeep(true, 0);
+    expect(empty.needsSaving).toBe(false);
+    const drawn = new KeepTracker();
+    drawn.setKeep(true, 3);
+    expect(drawn.needsSaving).toBe(true);
+  });
+
+  it("switching it off is a change only when the file holds sketches that would go", () => {
+    const fresh = new KeepTracker();
+    fresh.setKeep(true, 0);
+    fresh.setKeep(false, 0);
+    expect(fresh.needsSaving).toBe(false);
+    const opened = new KeepTracker();
+    opened.modelReplaced(2);
+    expect(opened.keep).toBe(true);
+    expect(opened.needsSaving).toBe(false);
+    opened.setKeep(false, 2);
+    expect(opened.needsSaving).toBe(true);
+    opened.saved(0);
+    expect(opened.needsSaving).toBe(false);
+  });
+
+  it("starts clean for each model", () => {
+    const k = new KeepTracker();
+    k.setKeep(true, 1);
+    k.modelReplaced(0);
+    expect(k.keep).toBe(false);
+    expect(k.needsSaving).toBe(false);
   });
 });

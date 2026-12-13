@@ -125,6 +125,11 @@ Scratchpad**) opens it as a panel beside the model; the same button, or its **×
 
 Draw on the white page with the **Pen**, in one of six colours (ink, red, green, blue and so on) and four line widths, or
 rub out with the **Eraser**. **Undo stroke** takes back the last line and **Clear** wipes the page. **Export PNG** and
-**Export SVG** save it as a picture. Sketches are not part of the model unless you tick **Save sketches with the model**.
+**Export SVG** save it as a picture. Sketches are temporary: they last until you close the model, and they never count as a change to it, so nothing asks about
+them when you close. Tick **Save sketches with the model** to keep them in the file; then they come back when you reopen it,
+and a stroke drawn since your last save counts as an unsaved change.
+
+In a **Build with friends** room everyone draws on the same page, each person in their own colour. **Clear** takes out only
+your own lines; the host's clears everyone's. Someone who joins late gets the page with the model.
 
 Next: [Drawing](02-drawing.md)
