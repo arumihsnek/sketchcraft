@@ -2971,6 +2971,7 @@ export default {
   "matchphoto.distance": "카메라에서 점까지 (m)",
   "matchphoto.distanceTip": "축척을 정합니다: 카메라가 노란 점에서 얼마나 떨어져 있었는지",
   "snap.endpoint": "끝점",
+  "snap.intersection": "교차점",
   "snap.midpoint": "중간점",
   "snap.center": "중심",
   "snap.origin": "원점",

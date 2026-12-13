@@ -2971,6 +2971,7 @@ export default {
   "matchphoto.distance": "Kameradan noktaya (m)",
   "matchphoto.distanceTip": "Ölçeği belirler: kameranın sarı noktadan ne kadar uzakta olduğu",
   "snap.endpoint": "Uç Nokta",
+  "snap.intersection": "Kesişim",
   "snap.midpoint": "Orta Nokta",
   "snap.center": "Merkez",
   "snap.origin": "Orijin",

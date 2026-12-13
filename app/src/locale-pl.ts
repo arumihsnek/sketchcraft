@@ -2971,6 +2971,7 @@ export default {
   "matchphoto.distance": "Kamera do kropki (m)",
   "matchphoto.distanceTip": "Ustala skalę: jak daleko od żółtej kropki była kamera",
   "snap.endpoint": "Punkt końcowy",
+  "snap.intersection": "Przecięcie",
   "snap.midpoint": "Punkt środkowy",
   "snap.center": "Środek",
   "snap.origin": "Początek",

@@ -2970,6 +2970,7 @@ export default {
   "matchphoto.distance": "ໄລຍະຫ່າງຈາກກ້ອງຫາກະຈຸດ (ມ)",
   "matchphoto.distanceTip": "ກຳນົດມາດຕາສ່ວນ: ໄລຍະທີ່ກ້ອງຢູ່ຫ່າງຈາກຈຸດສີເຫຼືອງ",
   "snap.endpoint": "ຈຸດປາຍ",
+  "snap.intersection": "ຈຸດຕັດກັນ",
   "snap.midpoint": "ຈຸດເຄິ່ງກາງ",
   "snap.center": "ຈຸດໃຈກາງ",
   "snap.origin": "ຈຸດກຳເນີດ",

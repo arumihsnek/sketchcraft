@@ -1,5 +1,5 @@
 // Inference ("snapping") engine: figures out what the cursor means in 3D.
-// Priority: endpoint > center / origin > midpoint > guide point > axis from the last point >
+// Priority: endpoint / guide crossing (nearest) > center / origin > midpoint > guide point > axis from the last point >
 // in line with two points hovered earlier (where their lines cross) > on an edge / guide /
 // drawing axis > in line with one hovered point > on a face > on the ground (or the drawing plane).
 import * as THREE from "three";
@@ -13,7 +13,7 @@ export interface Snap {
   from?: THREE.Vector3;
   /** a second hovered point it lines up with, along `axis2`: `p` is where the two lines cross */
   from2?: THREE.Vector3;
-  kind: "endpoint" | "center" | "origin" | "midpoint" | "guide-point" | "scan-point" | "axis" | "parallel" | "on-edge" | "extension" | "on-guide" | "face" | "ground" | "plane";
+  kind: "endpoint" | "intersection" | "center" | "origin" | "midpoint" | "guide-point" | "scan-point" | "axis" | "parallel" | "on-edge" | "extension" | "on-guide" | "face" | "ground" | "plane";
   label: string;
   axis?: Axis;
   axis2?: Axis;
@@ -122,6 +122,88 @@ export function curveCenters(s: Scene): THREE.Vector3[] {
   }
   centersOf.set(s, out);
   return out;
+}
+
+/** how near (px) the cursor must be to a point to lock onto it: endpoints and the crossings of guide lines (#732) alike */
+export const ENDPOINT_RADIUS = 12;
+export const INTERSECTION_RADIUS = ENDPOINT_RADIUS;
+/** how near (px) the cursor must be to a guide line to ride along it; a little more than an edge, which it must not lose to */
+export const GUIDE_LINE_RADIUS = 10;
+export const EDGE_LINE_RADIUS = 7;
+/** the drawing axes are drawn this long (m) from the origin, and guides cross them within it */
+export const AXIS_LENGTH = 300;
+/** most guide crossings kept for a scene (many edges under many guides must not make `infer` slow) */
+export const MAX_GUIDE_CROSSINGS = 2000;
+/** two crossings closer than this (m) are one point; a crossing may fall this far past the end of an edge or axis */
+const SAME_POINT = 1e-6;
+
+const crossingsOf = new WeakMap<Scene, THREE.Vector3[]>();
+/** The points where a guide line crosses another guide line, an edge or a drawing axis (#732), worked out once per scene.
+ *  Guide points (no direction) are not lines and cross nothing. */
+export function guideCrossings(s: Scene): THREE.Vector3[] {
+  const hit = crossingsOf.get(s);
+  if (hit) return hit;
+  const out: THREE.Vector3[] = [];
+  const add = (q: THREE.Vector3 | null) => {
+    if (q && out.length < MAX_GUIDE_CROSSINGS && !out.some((o) => o.distanceToSquared(q) < SAME_POINT * SAME_POINT)) out.push(q);
+  };
+  const lines = (s.guides ?? []).filter((g) => g.dir).map((g) => ({ o: V(g.p), d: V(g.dir!).normalize() }));
+  if (lines.length) {
+    for (let i = 0; i < lines.length; i++) for (let j = i + 1; j < lines.length; j++) add(crossing(lines[i].o, lines[i].d, lines[j].o, lines[j].d));
+    // a segment (a, b): the crossing must fall between its ends
+    const withSegment = (a: THREE.Vector3, b: THREE.Vector3) => {
+      const dir = b.clone().sub(a);
+      const len = dir.length();
+      if (len < 1e-9) return;
+      dir.divideScalar(len);
+      for (const l of lines) {
+        const q = crossing(l.o, l.d, a, dir);
+        const t = q ? q.clone().sub(a).dot(dir) : NaN;
+        if (q && t >= -SAME_POINT && t <= len + SAME_POINT) add(q);
+      }
+    };
+    const e = s.edges;
+    for (let i = 0; i < e.length && out.length < MAX_GUIDE_CROSSINGS; i += 6) withSegment(new THREE.Vector3(e[i], e[i + 1], e[i + 2]), new THREE.Vector3(e[i + 3], e[i + 4], e[i + 5]));
+    const o = s.axes ? V(s.axes[0]) : new THREE.Vector3();
+    for (const k of [0, 1, 2]) withSegment(o, o.clone().addScaledVector(AXES[k], AXIS_LENGTH));
+  }
+  crossingsOf.set(s, out);
+  return out;
+}
+
+/** a guide line is drawn (and picked) this far (m) each way from its point; a guide point as a cross this size */
+export const GUIDE_HALF_LENGTH = 500;
+const GUIDE_CROSS_HALF = 0.15;
+/** how near (px) the cursor must be to a guide to pick it (Select) or erase it (Eraser) */
+export const GUIDE_PICK_RADIUS = 6;
+
+/** A guide as line segments (flat x y z pairs): a long line, or the little cross of a guide point. */
+export function guideSegments(g: { p: ArrayLike<number>; dir: ArrayLike<number> | null }): THREE.Vector3[] {
+  const p = V(g.p);
+  if (g.dir) return [p.clone().addScaledVector(V(g.dir), -GUIDE_HALF_LENGTH), p.clone().addScaledVector(V(g.dir), GUIDE_HALF_LENGTH)];
+  const h = GUIDE_CROSS_HALF;
+  return [p.clone().add(new THREE.Vector3(-h, 0, 0)), p.clone().add(new THREE.Vector3(h, 0, 0)), p.clone().add(new THREE.Vector3(0, -h, 0)), p.clone().add(new THREE.Vector3(0, h, 0))];
+}
+
+/** The guide under the cursor (its id), the nearest within GUIDE_PICK_RADIUS px: for Select and the Eraser (#732). */
+export function guideAt(env: InferEnv, e: { clientX: number; clientY: number }): number | null {
+  const mx = e.clientX - env.rect.left;
+  const my = e.clientY - env.rect.top;
+  const ray = rayFrom(env, e);
+  let best: { id: number; d: number } | null = null;
+  for (const g of env.scene.guides ?? []) {
+    let q = V(g.p);
+    if (g.dir) {
+      const d = V(g.dir).normalize();
+      q = closestOnLine(ray, q, d);
+      if (Math.abs(q.clone().sub(V(g.p)).dot(d)) > GUIDE_HALF_LENGTH) continue;
+    }
+    const sc = screen(env, q);
+    if (sc.behind) continue;
+    const dist = Math.hypot(sc.x - mx, sc.y - my);
+    if (dist <= GUIDE_PICK_RADIUS && (!best || dist < best.d)) best = { id: g.id, d: dist };
+  }
+  return best ? (best as { id: number }).id : null;
 }
 
 /** The center of the circle through three points (null if they're in a line). */
@@ -262,12 +344,14 @@ export function infer(env: InferEnv, e: { clientX: number; clientY: number }, op
   // point or an edge (this runs over every edge at every move of the pointer)
   const near = nearCursor(env, mx, my);
   for (let i = 0; i < segs.length; i += 6) {
-    if (near.point(segs[i], segs[i + 1], segs[i + 2], 12)) consider(new THREE.Vector3(segs[i], segs[i + 1], segs[i + 2]), "endpoint", "Endpoint", 12);
-    if (near.point(segs[i + 3], segs[i + 4], segs[i + 5], 12)) consider(new THREE.Vector3(segs[i + 3], segs[i + 4], segs[i + 5]), "endpoint", "Endpoint", 12);
+    if (near.point(segs[i], segs[i + 1], segs[i + 2], ENDPOINT_RADIUS)) consider(new THREE.Vector3(segs[i], segs[i + 1], segs[i + 2]), "endpoint", "Endpoint", ENDPOINT_RADIUS);
+    if (near.point(segs[i + 3], segs[i + 4], segs[i + 5], ENDPOINT_RADIUS)) consider(new THREE.Vector3(segs[i + 3], segs[i + 4], segs[i + 5]), "endpoint", "Endpoint", ENDPOINT_RADIUS);
   }
+  // where guide lines cross each other, an edge or an axis: as firm as an endpoint, the nearer of the two wins (#732)
+  for (const q of guideCrossings(s)) consider(q, "intersection", "Intersection", INTERSECTION_RADIUS);
   // the centers of arcs and circles, and the model's origin
-  if (!best) for (const c of curveCenters(s)) consider(c, "center", "Center", 12);
-  if (!best) consider(s.axes ? V(s.axes[0]) : new THREE.Vector3(), "origin", "Origin", 12);
+  if (!best) for (const c of curveCenters(s)) consider(c, "center", "Center", ENDPOINT_RADIUS);
+  if (!best) consider(s.axes ? V(s.axes[0]) : new THREE.Vector3(), "origin", "Origin", ENDPOINT_RADIUS);
   if (!best) {
     for (let i = 0; i < segs.length; i += 6) {
       if (!near.point((segs[i] + segs[i + 3]) / 2, (segs[i + 1] + segs[i + 4]) / 2, (segs[i + 2] + segs[i + 5]) / 2, 10)) continue;
@@ -299,7 +383,7 @@ export function infer(env: InferEnv, e: { clientX: number; clientY: number }, op
   if (!best) for (const g of s.guides) if (!g.dir) consider(V(g.p), "guide-point", "Guide Point", 10);
   if (best) {
     const b = best as { p: THREE.Vector3; kind: Snap["kind"]; label: string };
-    if (b.kind === "endpoint" || b.kind === "midpoint" || b.kind === "center" || b.kind === "origin") remember(b.p);
+    if (b.kind === "endpoint" || b.kind === "intersection" || b.kind === "midpoint" || b.kind === "center" || b.kind === "origin") remember(b.p);
     return { p: b.p.clone(), kind: b.kind, label: b.label, normal: planeN.clone(), face: hit?.face ?? undefined };
   }
 
@@ -379,7 +463,7 @@ export function infer(env: InferEnv, e: { clientX: number; clientY: number }, op
   // edge drawn along an axis lies on the axis lines through its own corners, so
   // From Point used to win over most of a rectangle's sides (#231)
   let line: { p: THREE.Vector3; d: number; along: THREE.Vector3; label: string; kind: Snap["kind"]; a: THREE.Vector3; b: THREE.Vector3 } | null = null;
-  const onSeg = (a: THREE.Vector3, b: THREE.Vector3, label: string, kind: Snap["kind"], infinite: boolean) => {
+  const onSeg = (a: THREE.Vector3, b: THREE.Vector3, label: string, kind: Snap["kind"], infinite: boolean, radius = EDGE_LINE_RADIUS) => {
     const dir = b.clone().sub(a);
     const len = dir.length();
     if (len < 1e-9) return;
@@ -392,16 +476,16 @@ export function infer(env: InferEnv, e: { clientX: number; clientY: number }, op
     const sc = screen(env, q);
     if (sc.behind) return;
     const d = Math.hypot(sc.x - mx, sc.y - my);
-    if (d < 7 && (!line || d < line.d)) line = { p: q, d, along: dir.normalize(), label, kind, a, b };
+    if (d < radius && (!line || d < line.d)) line = { p: q, d, along: dir.normalize(), label, kind, a, b };
   };
   for (let i = 0; i < segs.length; i += 6) {
-    if (near.segment(segs, i, 7)) onSeg(new THREE.Vector3(segs[i], segs[i + 1], segs[i + 2]), new THREE.Vector3(segs[i + 3], segs[i + 4], segs[i + 5]), "On Edge", "on-edge", false);
+    if (near.segment(segs, i, EDGE_LINE_RADIUS)) onSeg(new THREE.Vector3(segs[i], segs[i + 1], segs[i + 2]), new THREE.Vector3(segs[i + 3], segs[i + 4], segs[i + 5]), "On Edge", "on-edge", false);
   }
-  for (const g of s.guides) if (g.dir) onSeg(V(g.p), V(g.p).add(V(g.dir)), "On Guide", "on-guide", true);
+  for (const g of s.guides) if (g.dir) onSeg(V(g.p), V(g.p).add(V(g.dir)), "On Guide", "on-guide", true, GUIDE_LINE_RADIUS);
   // the drawing axes themselves (as drawn: 300 m out from the origin), when no edge or guide is nearer
   if (!line) {
     const o = s.axes ? V(s.axes[0]) : new THREE.Vector3();
-    for (const k of [0, 1, 2] as Axis[]) onSeg(o, o.clone().addScaledVector(AXES[k], 300), `On ${AXIS_NAMES[k]} Axis`, "on-edge", false);
+    for (const k of [0, 1, 2] as Axis[]) onSeg(o, o.clone().addScaledVector(AXES[k], AXIS_LENGTH), `On ${AXIS_NAMES[k]} Axis`, "on-edge", false);
   }
   if (line) {
     const l = line as { p: THREE.Vector3; along: THREE.Vector3; label: string; kind: Snap["kind"]; a?: THREE.Vector3; b?: THREE.Vector3 };

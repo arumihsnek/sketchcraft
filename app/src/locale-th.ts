@@ -2971,6 +2971,7 @@ export default {
   "matchphoto.distance": "กล้องถึงจุด (ม.)",
   "matchphoto.distanceTip": "กำหนดมาตราส่วน: กล้องอยู่ห่างจากจุดสีเหลืองเท่าไร",
   "snap.endpoint": "จุดปลาย",
+  "snap.intersection": "จุดตัด",
   "snap.midpoint": "จุดกึ่งกลาง",
   "snap.center": "จุดศูนย์กลาง",
   "snap.origin": "จุดกำเนิด",

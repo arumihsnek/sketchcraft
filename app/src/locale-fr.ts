@@ -2971,6 +2971,7 @@ export default {
   "matchphoto.distance": "Caméra-point (m)",
   "matchphoto.distanceTip": "Définit l'échelle : distance de la caméra au point jaune",
   "snap.endpoint": "Extrémité",
+  "snap.intersection": "Intersection",
   "snap.midpoint": "Milieu",
   "snap.center": "Centre",
   "snap.origin": "Origine",

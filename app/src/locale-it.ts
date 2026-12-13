@@ -2971,6 +2971,7 @@ export default {
   "matchphoto.distance": "Camera-punto (m)",
   "matchphoto.distanceTip": "Imposta la scala: quanto era distante la camera dal punto giallo",
   "snap.endpoint": "Punto finale",
+  "snap.intersection": "Intersezione",
   "snap.midpoint": "Punto medio",
   "snap.center": "Centro",
   "snap.origin": "Origine",

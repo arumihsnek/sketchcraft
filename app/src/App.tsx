@@ -48,6 +48,7 @@ import { LocationDialog, SheetsDialog } from "./dialogs";
 import { ComponentSettings, EntityInfo } from "./entityinfo";
 import { DimensionInfo } from "./dimensioninfo";
 import { pickDimension, pickedDimension, usePickedDimension } from "./dimsel";
+import { pickGuide, pickedGuide, usePickedGuide } from "./guidesel";
 import { Environments, Examples, Templates } from "./environments";
 import { Library } from "./library";
 import { MeasureFields, setReading } from "./measurebox";
@@ -1118,6 +1119,13 @@ function ModelingApp() {
       if (scene?.annotations.some((a) => a.id === dim)) await run({ cmd: "delete", ids: [dim] });
       return;
     }
+    // a picked guide line goes alone, the other guides stay (#732)
+    const guide = pickedGuide();
+    if (guide != null && isEmpty(sel)) {
+      pickGuide(null);
+      if (scene?.guides.some((g) => g.id === guide)) await run({ cmd: "delete", ids: [guide] });
+      return;
+    }
     if (isEmpty(sel)) return;
     await run({ cmd: "delete", ids: selIds(sel) });
     setSel(EMPTY);
@@ -1437,8 +1445,11 @@ function ModelingApp() {
 
   /** the menu bar: the same handlers the keys, the command search and the buttons use */
   const dimPicked = usePickedDimension() != null && !!scene?.annotations.some((a) => a.kind === "dimension" && a.id === pickedDimension());
+  // a picked guide that is gone (deleted, undone away) is no longer picked
+  const guidePicked = usePickedGuide() != null && !!scene?.guides.some((g) => g.id === pickedGuide());
   const menuCtx: MenuCtx = {
     dimensionPicked: dimPicked,
+    guidePicked,
     selection: { total: selIds(sel).length, faces: sel.faces.length, edges: sel.edges.length, groups: sel.groups.length, instances: sel.instances.length },
     canPaste: clip.current != null,
     editing: scene?.activeGroup != null || scene?.editing != null,
@@ -1646,7 +1657,7 @@ function ModelingApp() {
     if (dimPicked) setCbTab("attributes");
   }, [dimPicked]);
   useEffect(() => {
-    if (selCount > 0) pickDimension(null);
+    if (selCount > 0) (pickDimension(null), pickGuide(null));
   }, [selCount]);
 
   // the Vertical layout has one sidebar: the lower-right panel becomes its Properties tab

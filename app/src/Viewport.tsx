@@ -41,7 +41,8 @@ import { guide, type Guide } from "./guide";
 import { Icons } from "./icons";
 import { snapLabel } from "./snaplabel";
 import { pickDimension, pickedDimension, subscribeDimension } from "./dimsel";
-import { AXES, AXIS_COLORS, closestOnLine, infer, pruneRecent, rayFrom, setDrawingAxes, V, type Axis, type InferEnv, type Pick, type Snap } from "./inference";
+import { pickGuide, pickedGuide, subscribeGuide } from "./guidesel";
+import { AXES, AXIS_COLORS, closestOnLine, guideAt, guideSegments, infer, pruneRecent, rayFrom, setDrawingAxes, V, type Axis, type InferEnv, type Pick, type Snap } from "./inference";
 import { combine, EMPTY, selIds, selMode, toggle, type Sel } from "./selection";
 import { formatLength, parseLengths } from "./units";
 import { anchorOf, axesOf, gripsOf, pull, typedFactor, type Grip, type Triple } from "./scalegrips";
@@ -243,6 +244,8 @@ export default function Viewport(props: Props) {
     hoverEdge: number | null;
     /** Scale: the handle under the pointer */
     hoverGrip: Grip | null;
+    /** the guide line under the cursor with Select or the Eraser (#732) */
+    hoverGuide: number | null;
     /** Wall pull: the wall under the cursor (plan null: asking the engine, or it isn't a wall that can be pulled) */
     wall: { face: number; plan: WallPlan | null; scene: Scene; at: THREE.Vector3 } | null;
     /** Room mode: the rooms (for their labels), and the low-walls clip, a view setting that never reaches the model */
@@ -281,7 +284,7 @@ export default function Viewport(props: Props) {
     labels: LabelSpec[];
     liveLabels: LabelSpec[];
     labelEls: Map<string, HTMLDivElement>;
-  }>({ press: null, labels: [], liveLabels: [], labelEls: new Map(), op: null, last: null, lastAt: -1, lock: null, hover: null, hoverEdge: null, hoverGrip: null, wall: null, rooms: [], cutaway: null, snap: null, shiftLock: false, zoomY: null, zoomAt: null, space: false, spaceUsed: false, built: null, drawn: null, fitted: false, fitNext: false, section: null, segs: { circle: 24, polygon: 6, spline: DEFAULT_SPLINE_SEGMENTS, loop: 1, loopT: null }, loopRing: null, rightDown: null, menuAt: -1e9, panAt: -1e9, selOverride: null });
+  }>({ press: null, labels: [], liveLabels: [], labelEls: new Map(), op: null, last: null, lastAt: -1, lock: null, hover: null, hoverEdge: null, hoverGrip: null, hoverGuide: null, wall: null, rooms: [], cutaway: null, snap: null, shiftLock: false, zoomY: null, zoomAt: null, space: false, spaceUsed: false, built: null, drawn: null, fitted: false, fitNext: false, section: null, segs: { circle: 24, polygon: 6, spline: DEFAULT_SPLINE_SEGMENTS, loop: 1, loopT: null }, loopRing: null, rightDown: null, menuAt: -1e9, panAt: -1e9, selOverride: null });
 
   /** render on demand: decides each animation frame whether the view needs drawing */
   const frameWatch = useRef<FrameWatch | null>(null);
@@ -301,6 +304,8 @@ export default function Viewport(props: Props) {
   // ---------------------------------------------------------------- setup
   // a dimension picked or let go: its label shows it
   useEffect(() => subscribeDimension(() => syncLabels()), []); // eslint-disable-line react-hooks/exhaustive-deps
+  // a guide picked or let go: it is drawn highlighted while picked (#732)
+  useEffect(() => subscribeGuide(() => drawOverlay()), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const el = host.current!;
@@ -1051,10 +1056,7 @@ export default function Viewport(props: Props) {
   /** Guides: long dashed lines and little crosses. */
   function addGuides(T: NonNullable<typeof t.current>, s: Scene) {
     for (const g of s.guides) {
-      const p = V(g.p);
-      const pts = g.dir
-        ? [p.clone().addScaledVector(V(g.dir), -500), p.clone().addScaledVector(V(g.dir), 500)]
-        : [p.clone().add(new THREE.Vector3(-0.15, 0, 0)), p.clone().add(new THREE.Vector3(0.15, 0, 0)), p.clone().add(new THREE.Vector3(0, -0.15, 0)), p.clone().add(new THREE.Vector3(0, 0.15, 0))];
+      const pts = guideSegments(g);
       const line = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineDashedMaterial({ color: 0x3e63dd, dashSize: 0.3, gapSize: 0.2 }));
       line.computeLineDistances();
       T.model.add(line);
@@ -2327,6 +2329,13 @@ export default function Viewport(props: Props) {
       const seg = loopCuts(s, lr.ring, lr.closed);
       if (seg.length) T.overlay.add(lines(seg, ACCENT, false));
     }
+    // a guide line: the one picked, and the one a click would pick or erase (#732)
+    const picked = pickedGuide();
+    const hg = st.current.hoverGuide;
+    for (const [id, color] of [[picked, ACCENT], [hg !== picked ? hg : null, tool === "erase" ? WARN_RED : ACCENT]] as const) {
+      const g = id == null ? null : s.guides.find((x) => x.id === id);
+      if (g) T.overlay.add(lines(guideSegments(g).flatMap((q) => [q.x, q.y, q.z]), color, false));
+    }
     const he = st.current.hoverEdge;
     if (he != null) {
       const seg: number[] = [];
@@ -2488,6 +2497,7 @@ export default function Viewport(props: Props) {
     const s = live.current.scene;
     const seg: number[] = [];
     for (const ed of s?.edgeList ?? []) if (op.marked.has(ed.id)) seg.push(...ed.a, ...ed.b);
+    for (const g of s?.guides ?? []) if (op.marked.has(g.id)) seg.push(...guideSegments(g).flatMap((q) => [q.x, q.y, q.z]));
     if (seg.length) T.preview.add(lines(seg, 0xe5484d, false));
   }
 
@@ -4782,6 +4792,9 @@ export default function Viewport(props: Props) {
         case "erase": {
           const he = pickEdge(e);
           if (he != null) for (const id of curveOf(he)) if (!op.marked.has(id)) (op.marked.add(id), op.ids.push(id));
+          // a guide line the drag passes over goes too (not when hiding or softening, which don't apply to it)
+          const hg = he == null && !op.shift && !op.soften ? guideAt(E, e) : null;
+          if (hg != null && !op.marked.has(hg)) (op.marked.add(hg), op.ids.push(hg));
           return drawEraseMarks();
         }
         case "rotate":
@@ -4824,7 +4837,9 @@ export default function Viewport(props: Props) {
       if (["select", "erase", "paint", "push", "offset", "inset", "followme", "section", "move", "rotate", "scale", "roof", "wallpull", "room", "insertloop"].includes(L.tool)) {
         const he = ["select", "erase", "move", "insertloop"].includes(L.tool) || st.current.op?.t === "followme" ? pickEdge(e) : null;
         if (L.tool === "insertloop") hoverLoop(he);
-        const h = he == null ? pick(e) : null;
+        // Select and the Eraser also reach a guide line, when no edge is under the cursor (#732)
+        const hg = he == null && (L.tool === "select" || L.tool === "erase") ? guideAt(E, e) : null;
+        const h = he == null && hg == null ? pick(e) : null;
         const id = h ? h.owner : null;
         // a face tool over a closed component: say why a click does nothing, on the highlighted component
         const note = FACE_TOOLS.has(L.tool) ? closedPartNote(h) : null;
@@ -4836,16 +4851,25 @@ export default function Viewport(props: Props) {
           if (p && !h?.face) setHint({ ...toScreen2(new THREE.Vector3(p.x, p.y, 0)), label: tl(p.kind === "corner" ? "vp.hint.corner" : p.kind === "inline" ? "vp.hint.inline" : "vp.hint.grid"), kind: p.kind === "corner" ? "endpoint" : "axis" });
           else setHint(null);
         }
-        if (id !== st.current.hover || he !== st.current.hoverEdge) {
+        if (id !== st.current.hover || he !== st.current.hoverEdge || hg !== st.current.hoverGuide) {
           st.current.hover = id;
           st.current.hoverEdge = he;
+          st.current.hoverGuide = hg;
           drawOverlay();
         }
       }
     };
 
-    const downSelect = async ({ e, L, sel }: DownArgs) => {
+    const downSelect = async ({ e, L, sel, E }: DownArgs) => {
       const he = pickEdge(e);
+      // a guide line is picked like an edge: Delete then removes just it (#732). Geometry wins where they overlap.
+      const hg = he == null && clicks.current < 2 ? guideAt(E, e) : null;
+      if (hg != null) {
+        L.setSel(EMPTY);
+        pickGuide(hg);
+        return;
+      }
+      pickGuide(null);
       const h = he == null ? pick(e) : null;
       if (clicks.current >= 2) {
         // double-click: open a group or component; outside closes it
@@ -5428,11 +5452,13 @@ export default function Viewport(props: Props) {
     };
     // a click erases what's under it; a drag marks every edge it passes over and erases them all on release,
     // in one step (SketchUp). Shift hides instead, Option/Ctrl softens, both unsoften.
-    const downErase = async ({ e }: DownArgs) => {
+    const downErase = async ({ e, E }: DownArgs) => {
       const he = pickEdge(e);
       const soften = e.altKey || e.ctrlKey;
-      const h = he == null ? pick(e) : null;
-      const ids = he != null ? curveOf(he) : [];
+      // a click on a guide line erases just that guide (#732)
+      const hg = he == null && !e.shiftKey && !soften ? guideAt(E, e) : null;
+      const h = he == null && hg == null ? pick(e) : null;
+      const ids = he != null ? curveOf(he) : hg != null ? [hg] : [];
       st.current.op = { t: "erase", ids, marked: new Set(ids), face: h && !soften ? entityOf(h).id : null, shift: e.shiftKey, soften };
       el.setPointerCapture(e.pointerId);
       drawEraseMarks();
@@ -5927,6 +5953,7 @@ export default function Viewport(props: Props) {
       if (e.key === "Escape") {
         if (st.current.op) cancel();
         else if (pickedDimension() != null) pickDimension(null);
+        else if (pickedGuide() != null) pickGuide(null);
         else if (live.current.tool === "place" || live.current.tool === "door" || live.current.tool === "window") live.current.setTool("select");
         else if (selIds(live.current.sel).length) live.current.setSel(EMPTY); // inside a group, the first Esc only clears the pick
         else if (live.current.scene?.editing != null || live.current.scene?.activeGroup != null) live.current.run({ cmd: "close" });
