@@ -20,8 +20,8 @@ use serde_json::Value;
 /// can still open it wherever that is possible.
 pub const FORMAT: u64 = 2;
 
-/// Features (the `needs` list) this build understands. "sheets": drawing sheets in the model (0.3.8). "face_uv": faces with their own texture coordinates (projection mapping, 0.3.9). "face_vcol": faces with vertex colours. "face_tex": faces with a painted-through picture placement (`tex`).
-pub const KNOWN_NEEDS: &[&str] = &["sheets", "face_uv", "face_vcol", "face_tex", "edge_seam", "face_uv2", "dim_plane"];
+/// Features (the `needs` list) this build understands. "sheets": drawing sheets in the model (0.3.8). "face_uv": faces with their own texture coordinates (projection mapping, 0.3.9). "face_vcol": faces with vertex colours. "face_tex": faces with a painted-through picture placement (`tex`). "material_maps": materials with roughness, metalness or normal pictures.
+pub const KNOWN_NEEDS: &[&str] = &["sheets", "face_uv", "face_vcol", "face_tex", "edge_seam", "face_uv2", "dim_plane", "material_maps"];
 
 /// Every top-level key this build knows: the serialized fields of `Model` (kept in step by the test
 /// `known_keys_match_the_model_struct`, which reads model.rs) and the two the guard adds.
@@ -156,6 +156,12 @@ fn has_dim_style(m: &crate::model::Model) -> bool {
     m.annotations.iter().any(|a| a.has_dim_style()) || m.definitions.values().any(|d| has_dim_style(&d.model))
 }
 
+/// Does any material carry roughness, metalness or normal pictures (#44)? An older build would read it as a plain picture
+/// and drop them on save.
+fn has_material_maps(m: &crate::model::Model) -> bool {
+    m.materials.values().any(|x| x.maps.is_some()) || m.definitions.values().any(|d| has_material_maps(&d.model))
+}
+
 /// The features a file of this model needs a reader to understand.
 fn needs_of(m: &crate::model::Model) -> Option<Vec<&'static str>> {
     let mut v = Vec::new();
@@ -179,6 +185,9 @@ fn needs_of(m: &crate::model::Model) -> Option<Vec<&'static str>> {
     }
     if has_dim_style(m) {
         v.push("dim_plane");
+    }
+    if has_material_maps(m) {
+        v.push("material_maps");
     }
     Some(v).filter(|v| !v.is_empty())
 }

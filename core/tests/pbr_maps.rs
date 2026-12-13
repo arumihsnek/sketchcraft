@@ -83,6 +83,10 @@ fn maps_are_checked_kept_and_cleared() {
     let old: sketchcraft::model::Model = serde_json::from_value(old).unwrap();
     assert!(old.materials["Bricks"].maps.is_none() && old.materials["Bricks"].texture.is_some());
 
+    // an older build would drop them on save, so the file says it needs them (and one with none doesn't)
+    assert!(sketchcraft::format::to_string(&e.model).unwrap().contains("\"material_maps\""));
+    assert!(!sketchcraft::format::to_string(&slab_with_bricks().model).unwrap().contains("material_maps"));
+
     // something that isn't a picture is refused, and nothing changes
     let bad = e.exec_json(&json!({"cmd":"material","name":"Bricks","metalness_map":"data:image/png;base64,AAAA"}).to_string());
     assert_eq!(bad["ok"], false);
