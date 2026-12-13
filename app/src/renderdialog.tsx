@@ -1,6 +1,8 @@
 // The Render dialog: quality, size, sun and light settings, and the progressive render.
 import { useEffect, useRef, useState } from "react";
-import { blenderHere, exec } from "./engine";
+import { blenderHere, exec, type Scene } from "./engine";
+import { HDRI_STRENGTH_MAX, readHdriFile } from "./hdri";
+import type { Run } from "./panelkit";
 import { savedSettings } from "./skins";
 import { pickSave, pickBlender, pickFolder } from "./files";
 import { animRange, hasKeys, type AnimData } from "./anim";
@@ -121,8 +123,64 @@ function SunControls({ sun, busy }: { sun: ReturnType<typeof useSun>; busy: bool
   );
 }
 
+/** HDRI lighting: a .hdr picture lights the model in place of the plain sky (a model setting, so it is the same for the
+ *  photoreal render, Render with Blender and Live render). */
+function HdriControls({ hdri, run, busy, onToast }: { hdri: Scene["hdri"]; run: Run; busy: boolean; onToast: (t: string, bad?: boolean) => void }) {
+  const { t } = useLocale();
+  const pick = useRef<HTMLInputElement>(null);
+  const choose = async (file: File) => {
+    try {
+      const r = await run({ cmd: "hdri", data: await readHdriFile(file) });
+      if (r.ok) onToast(t("render.hdri.set"));
+    } catch (e) {
+      onToast(String(e), true);
+    }
+  };
+  return (
+    <div className="render-hdri" data-testid="render-hdri">
+      <div className="render-hdri-file">
+        <span title={t("render.hdri.tip")}>{t("render.hdri")}</span>
+        <button className="btn small ghost" disabled={busy} onClick={() => pick.current?.click()} data-testid="render-hdri-choose">
+          {t("render.hdri.choose")}
+        </button>
+        {hdri ? (
+          <button className="btn small ghost" disabled={busy} onClick={() => run({ cmd: "hdri", clear: true })} data-testid="render-hdri-remove">
+            {t("render.hdri.remove")}
+          </button>
+        ) : (
+          <span>{t("render.hdri.none")}</span>
+        )}
+        <input
+          ref={pick}
+          type="file"
+          accept=".hdr"
+          hidden
+          data-testid="render-hdri-file"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = "";
+            if (f) void choose(f);
+          }}
+        />
+      </div>
+      {hdri && (
+        <>
+          <label className="field">
+            <span>{t("render.hdri.rotation").replace("{deg}", () => String(Math.round(hdri.rotation)))}</span>
+            <input type="range" min={0} max={359} step={1} value={Math.round(hdri.rotation)} disabled={busy} onChange={(e) => run({ cmd: "hdri", rotation: Number(e.target.value) })} />
+          </label>
+          <label className="field">
+            <span>{t("render.hdri.strength").replace("{v}", () => hdri.strength.toFixed(1))}</span>
+            <input type="range" min={0} max={HDRI_STRENGTH_MAX} step={0.1} value={hdri.strength} disabled={busy} onChange={(e) => run({ cmd: "hdri", strength: Number(e.target.value) })} />
+          </label>
+        </>
+      )}
+    </div>
+  );
+}
+
 /** The "More settings" fieldset: size, light, background and ground. */
-function MoreSettings({ adv, setAdv, sun, busy }: { adv: RenderSettings; setAdv: (patch: Partial<RenderSettings>) => void; sun: ReturnType<typeof useSun>; busy: boolean }) {
+function MoreSettings({ adv, setAdv, sun, busy, hdri, run, onToast }: { adv: RenderSettings; setAdv: (patch: Partial<RenderSettings>) => void; sun: ReturnType<typeof useSun>; busy: boolean; hdri: Scene["hdri"]; run: Run; onToast: (t: string, bad?: boolean) => void }) {
   const { t } = useLocale();
   // the real sun's height is the date and time's: a look leaves it be
   const altInUse = sun.sunMode !== "real";
@@ -147,6 +205,7 @@ function MoreSettings({ adv, setAdv, sun, busy }: { adv: RenderSettings; setAdv:
             ))}
           </select>
         </label>
+        <HdriControls hdri={hdri} run={run} busy={busy} onToast={onToast} />
         <label className="field">
           <span>{t("render.size")}</span>
           <select value={adv.size} onChange={(e) => setAdv({ size: e.target.value })}>
@@ -226,7 +285,7 @@ function MoreSettings({ adv, setAdv, sun, busy }: { adv: RenderSettings; setAdv:
   );
 }
 
-export function RenderDialog({ camera, aspect, name, anim, onClose, onToast, startBlender }: { camera: () => Cam; aspect: number; name: string; /** the model's keys: with any, the window can render the animation as a video */ anim?: AnimData | null; onClose: () => void; onToast: (t: string, bad?: boolean) => void; /** File › Render with Blender…: start Blender as the window opens */ startBlender?: boolean }) {
+export function RenderDialog({ camera, aspect, name, anim, hdri, run, onClose, onToast, startBlender }: { camera: () => Cam; /** the model's HDRI (a model setting: Render and Render with Blender both use it) */ hdri: Scene["hdri"]; run: Run; aspect: number; name: string; /** the model's keys: with any, the window can render the animation as a video */ anim?: AnimData | null; onClose: () => void; onToast: (t: string, bad?: boolean) => void; /** File › Render with Blender…: start Blender as the window opens */ startBlender?: boolean }) {
   const { t } = useLocale();
   const QUALITY = [
     { id: "preview", label: t("render.q.preview"), samples: 16, long: 960, about: t("render.q.preview.about") },
@@ -555,7 +614,7 @@ export function RenderDialog({ camera, aspect, name, anim, onClose, onToast, sta
           <button className="btn small ghost render-more-toggle" onClick={() => setMore((m) => !m)} aria-expanded={more}>
             {more ? "▾" : "▸"} {t("render.more")}
           </button>
-          {more && <MoreSettings adv={adv} setAdv={setAdv} sun={sun} busy={busy} />}
+          {more && <MoreSettings adv={adv} setAdv={setAdv} sun={sun} busy={busy} hdri={hdri} run={run} onToast={onToast} />}
           {blender && (blenderErr || blender.path) && (
             <div className={`render-blender${blenderErr ? " bad" : ""}`}>
               {blenderErr ? (

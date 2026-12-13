@@ -304,3 +304,28 @@ fn a_pbr_set_renders_under_an_hdri() {
     let diff = mean_abs_diff(&with_set, &without);
     assert!(diff > 0.5, "the roughness and normal pictures show: {diff}");
 }
+
+#[test]
+fn the_scene_tells_the_window_about_maps_and_the_hdri_without_sending_the_hdri_each_time() {
+    let mut e = slab_with_bricks();
+    run(&mut e, json!({"cmd":"material","name":"Bricks","roughness_map":fixture("bricks_roughness.jpg", "image/jpeg"),"normal_map":fixture("bricks_normal.jpg", "image/jpeg"),"normal_strength":2.0}));
+    let scene = sketchcraft::scene::build(&e.model, None);
+    let m = scene["materials"].as_array().unwrap().iter().find(|m| m["name"] == "Bricks").unwrap();
+    assert_eq!(m["maps"]["normalStrength"], json!(2.0));
+    assert!(m["maps"]["roughness"].is_string() && m["maps"]["normal"].is_string() && m["maps"]["metalness"].is_null());
+    assert!(scene["hdri"].is_null(), "no HDRI, none in the scene");
+
+    run(&mut e, json!({"cmd":"hdri","data":sky_file(),"rotation":30.0,"strength":1.5}));
+    let first = sketchcraft::scene::build(&e.model, None)["hdri"].clone();
+    assert_eq!((first["rotation"].as_f64(), first["strength"].as_f64()), (Some(30.0), Some(1.5)));
+    assert!(first.get("data").is_none(), "the picture itself stays out of the scene");
+    run(&mut e, json!({"cmd":"hdri","rotation":60.0}));
+    assert_eq!(sketchcraft::scene::build(&e.model, None)["hdri"]["id"], first["id"], "turning it keeps the id: the window need not read the picture again");
+
+    let info = run(&mut e, json!({"cmd":"hdri_info"}));
+    assert_eq!(info["hdri"]["rotation"], json!(60.0));
+    assert!(info["hdri"]["data"].as_str().is_some_and(|d| !d.is_empty()));
+    let before = serde_json::to_string(&e.model).unwrap();
+    run(&mut e, json!({"cmd":"hdri_info"}));
+    assert_eq!(serde_json::to_string(&e.model).unwrap(), before, "reading it changes nothing");
+}

@@ -2671,6 +2671,8 @@ function ModelingApp() {
             })()}
             name={(currentFile?.split("/").pop() ?? "model").replace(/\.sketchcraft$/, "")}
             anim={scene?.anim}
+            hdri={scene?.hdri}
+            run={run}
             onClose={() => setShowRender(false)}
             onToast={say}
             startBlender={showRender === "blender"}

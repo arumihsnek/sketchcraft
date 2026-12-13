@@ -61,7 +61,8 @@ import { FIT_RADIUS_FLOOR, MAX_PERSPECTIVE_NEAR, MIN_ZOOM_DISTANCE, fitDistance,
 import { makeLights, shadowCatcher, aimShadowCamera, groundGrid, studioEnvironment } from "./viewport/lightrig";
 import { makeFigure, turnToCamera } from "./viewport/figures";
 import { backEdgeLines, styledEdges, averagedNormals, smoothNormals, cornerColors } from "./viewport/edges";
-import { adoptPainted, checkerTexture, forgetPainted, profileMaterial, pbrMaterial, setGpuMaxTexture, textureFor, beginTextures, trimTextures } from "./viewport/materials";
+import { adoptPainted, checkerTexture, forgetPainted, profileMaterial, pbrMaterial, pbrSetParams, setGpuMaxTexture, textureFor, beginTextures, trimTextures } from "./viewport/materials";
+import { hdriRotation, loadHdriLight, type HdriLight } from "./viewport/hdri";
 import { DEFAULT_TPAINT, decodePixels, Painter, sampleRgba, stroke3DCommand, trisOf, uvAt } from "./texturepaint";
 import { UP, r4, r6, MIN_LEN, arr, circleThrough, bulgeThrough, basis, arcPoints, offsetOutline } from "./viewport/geometry";
 import { DEFAULT_SPLINE_SEGMENTS, segmentCount, splinePoints } from "./curvemath";
@@ -647,8 +648,10 @@ export default function Viewport(props: Props) {
         } else if (nowMs - L.lastMove > 250) L.moving = false;
       }
       if (liveOn && sky.visible) sky.visible = false; // Live draws its own sky
-      L.sky.ground.visible = liveOn;
-      if (liveOn) {
+      // an HDRI is its own sky and ground: the drawn sky (never aimed at a sun then) and the flat ground stay out of it
+      const ownSky = liveOn && !!world.background;
+      L.sky.ground.visible = liveOn && !ownSky;
+      if (liveOn && !ownSky) {
         L.sky.ground.position.set(rig.current.c.x, rig.current.c.y, t.current!.groundZ - 0.03);
         L.sky.group.visible = true;
         L.sky.follow(cam, Math.max(cam.near * 10, Math.min(cam.far * 0.5, 5000)));
@@ -1397,7 +1400,7 @@ export default function Viewport(props: Props) {
         const mesh = new THREE.Mesh(
           geo2,
           liveOn
-            ? new THREE.MeshStandardMaterial({ ...pic, roughness: Math.max(0.04, s.pbr?.[g.tri * 2] ?? mat.roughness ?? 0.7), metalness: s.pbr?.[g.tri * 2 + 1] ?? mat.metalness ?? 0, envMapIntensity: 1 })
+            ? new THREE.MeshStandardMaterial({ ...pic, ...pbrSetParams(mat, Math.max(0.04, s.pbr?.[g.tri * 2] ?? mat.roughness ?? 0.7), s.pbr?.[g.tri * 2 + 1] ?? mat.metalness ?? 0), envMapIntensity: 1 })
             : new THREE.MeshLambertMaterial(pic)
         );
         mesh.receiveShadow = live.current.styles.shadows;
@@ -2809,6 +2812,52 @@ export default function Viewport(props: Props) {
   }
 
   // ---------------------------------------------------------------- lights and frames
+  /** The model's HDRI, once it has been read: what Live render is lit by when the model has one. */
+  const hdriLight = useRef<{ id: string; light: HdriLight; rotation: number; strength: number } | null>(null);
+  const hdriWanted = props.scene?.hdri ?? null;
+  useEffect(() => {
+    const T = t.current;
+    const have = hdriLight.current;
+    if (!hdriWanted) {
+      if (have) {
+        have.light.dispose();
+        hdriLight.current = null;
+        T?.world && (T.world.background = null);
+        placeSun();
+        frameWatch.current?.invalidate();
+      }
+      return;
+    }
+    if (have?.id === hdriWanted.id) {
+      // only turned or made stronger
+      have.rotation = hdriWanted.rotation;
+      have.strength = hdriWanted.strength;
+      placeSun();
+      frameWatch.current?.invalidate();
+      return;
+    }
+    let stale = false;
+    void (async () => {
+      const r = await exec({ cmd: "hdri_info" });
+      const data = (r.hdri as { data: string } | null)?.data;
+      if (!data || !t.current || stale) return;
+      try {
+        const light = loadHdriLight(t.current.renderer, data);
+        if (stale) return light.dispose();
+        hdriLight.current?.light.dispose();
+        hdriLight.current = { id: hdriWanted.id, light, rotation: hdriWanted.rotation, strength: hdriWanted.strength };
+        placeSun();
+        frameWatch.current?.invalidate();
+      } catch {
+        // a picture the window can't read leaves the plain sky; the engine's own renders say why
+      }
+    })();
+    return () => {
+      stale = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hdriWanted?.id, hdriWanted?.rotation, hdriWanted?.strength]);
+
   /** The sun where a sun study puts it (compass azimuth, altitude), or the usual light. */
   function placeSun() {
     const T = t.current!;
@@ -2833,7 +2882,18 @@ export default function Viewport(props: Props) {
     dir.normalize();
     T.sun.position.copy(c.clone().add(dir.clone().multiplyScalar(r * 2)));
     // Live: the sky for this sun lights the model, and is what the sun's light is balanced against
-    if (live.current.styles.live) {
+    if (live.current.styles.live && hdriLight.current) {
+      // an HDRI is the light (the sun is in the picture) and the view behind the model
+      const h = hdriLight.current;
+      T.world.environment = h.light.light;
+      T.world.background = h.light.sky;
+      T.world.environmentIntensity = T.world.backgroundIntensity = h.strength;
+      T.world.environmentRotation.copy(hdriRotation(h.rotation));
+      T.world.backgroundRotation.copy(T.world.environmentRotation);
+      T.sun.intensity = 0;
+      if (hemi) hemi.intensity = 0;
+    } else if (live.current.styles.live) {
+      T.world.background = null;
       const up = Math.max(0, dir.z);
       T.world.environment = liveRef.current.sky.setSun(T.renderer, dir);
       // the sky is the soft fill; the sun is the key (about five to one, like a clear day), so walls have a lit and a shaded side.

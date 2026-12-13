@@ -144,6 +144,8 @@ export interface MaterialInfo {
   metalness?: number | null;
   glass?: boolean | null;
   emission?: number | null;
+  /** the other pictures of a PBR set, laid the way `texture` is (see core's `PbrMaps`) */
+  maps?: { roughness?: string | null; metalness?: string | null; normal?: string | null; normalStrength: number } | null;
 }
 
 export interface CloudInfo {
@@ -222,6 +224,8 @@ export interface Scene {
   location?: { lat: number; lon: number; elevation: number } | null;
   /** the ready-made setting around the model (suburban, city, park, desert, waterfront, studio) */
   environment?: string | null;
+  /** the HDRI the renders are lit by: `id` changes when the picture does (its data is asked for with `hdri_info`) */
+  hdri?: { id: string; rotation: number; strength: number } | null;
   /** Model from photos: corners marked across matched photos, and the edges between them */
   photoPoints?: { name: string; marks: Record<string, [number, number]> }[];
   photoEdges?: [number, number][];

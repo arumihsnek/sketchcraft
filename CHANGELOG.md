@@ -7,6 +7,10 @@ What changed in each SketchCraft release, newest first. The format follows
 ## [Unreleased]
 
 ### Added
+- **PBR maps and HDRI in the app (Refs #44).** The Materials panel's **PBR set** (for a picture material) has Roughness and
+  Metalness sliders and Choose / Remove for the roughness, metalness and normal pictures, with a Normal strength slider.
+  The Render window's More settings has **HDRI lighting**: Choose HDRI… (a .hdr file), Rotation and Strength. Live render
+  lights the model with the HDRI and shows it behind, and shows the maps on picture materials.
 - **HDRI lighting (Refs #44).** A Radiance .hdr picture (equirectangular, up to 4096 x 2048) can light the photoreal render
   and Render with Blender instead of the plain sky, with a rotation and a strength. The path tracer samples it by
   brightness (importance sampling, weighed against the surface's own bounce), so a small bright sun in it renders cleanly.
