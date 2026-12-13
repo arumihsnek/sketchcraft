@@ -20,6 +20,14 @@ What changed in each SketchCraft release, newest first. The format follows
   "couldn't be reached" because every download ran the system's `curl`, and Android has none. On Android the app now
   downloads inside itself (rustls, no OpenSSL) under the same rules: https only, no redirect followed, a 15 second connect
   and 2 minute overall limit, a 32 MB cap read as it arrives. Desktop still uses `curl`, unchanged.
+- **The Warehouse no longer stalls behind its pictures, and its tabs scroll (Refs #722).** Opening the Warehouse asked for
+  every card's picture at once, and the engine took them one after another with everything else, so on a phone Insert
+  and reopening the window ("Looking up the warehouse...") waited behind hundreds of downloads. Pictures are now asked
+  for only when a card is near the screen, four at a time, and a card scrolled past before its turn is dropped from the
+  line (the plugin library's pictures share the same line). The Warehouse's and the plugin library's web reads no longer
+  hold the engine, so a slow download never delays an edit or an Insert. On Android the app keeps its connections to the
+  site open between downloads. On a touch screen the Warehouse's category tabs (and the plugin tabs) scroll sideways when
+  they don't fit, and a tab you pick comes fully into view; a computer's window is unchanged.
 
 ## [0.3.19] - 2026-12-12
 

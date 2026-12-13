@@ -111,5 +111,5 @@ pub mod transform;
 pub mod units;
 pub mod wallpull;
 
-pub use commands::{Command, Engine};
+pub use commands::{exec_detached, Command, Engine};
 pub use model::{Id, Model};

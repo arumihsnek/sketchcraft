@@ -3,6 +3,7 @@
 // installed from there (plugin_library_install: the download must match the index's size and fingerprint).
 import { exec } from "./engine";
 import { cleanLabel, cleanText, hostList } from "./pluginclean";
+import { pictureData, pictureQueue, type PictureRequest } from "./picturequeue";
 
 export type Tier = "official" | "reviewed" | "community";
 export const TIERS: Tier[] = ["official", "reviewed", "community"];
@@ -125,17 +126,8 @@ export function needsAsking(e: LibEntry): boolean {
   return e.tier === "community" || (e.installed != null && e.newHosts.length > 0);
 }
 
-// pictures come from the engine as data: URLs (the app only shows its own pictures): each fetched once per run
-const pictures = new Map<string, Promise<string | null>>();
-export function pictureOf(id: string, n: number): Promise<string | null> {
-  const key = `${id}#${n}`;
-  let p = pictures.get(key);
-  if (!p) {
-    p = exec({ cmd: "plugin_library_picture", id, n }).then((r) => (r.ok && typeof r.data === "string" && /^data:image\/(jpeg|png|webp);base64,/.test(r.data) ? r.data : null));
-    pictures.set(key, p);
-  }
-  return p;
-}
+// pictures come from the engine as data: URLs (the app only shows its own pictures), in turn (picturequeue.ts), each fetched once per run
+export const pictureOf = (id: string, n: number): PictureRequest => pictureQueue.request(`plugin#${id}#${n}`, () => exec({ cmd: "plugin_library_picture", id, n }).then(pictureData));
 
 export interface InstallSteps {
   /** whether to go ahead, after showing what the preview says */

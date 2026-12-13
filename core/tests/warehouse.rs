@@ -24,6 +24,10 @@ const PNG: &[u8] = &[
     0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, b'I', b'H', b'D', b'R', 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 0x1f, 0x15, 0xc4, 0x89, 0, 0, 0, 0x0d, b'I', b'D', b'A', b'T', 0x78, 0x9c, 0x63, 0xf8, 0xff, 0xff, 0x3f, 0, 5, 0xfe, 2, 0xfe, 0xdc, 0xcc, 0x59, 0xe7, 0, 0, 0, 0, b'I', b'E', b'N', b'D', 0xae, 0x42, 0x60, 0x82,
 ];
 
+fn agent_caller() -> Caller {
+    Caller::Mcp(Workspace::anywhere())
+}
+
 fn file_entry(path: &str, bytes: &[u8]) -> Value {
     json!({"path": path, "bytes": bytes.len(), "sha256": sketchcraft::safety::sha256_hex(bytes)})
 }
@@ -66,6 +70,25 @@ fn the_warehouse_inserts_only_what_it_lists() {
     // unknown models and variants are refused
     for (m, v) in [("nope", "default"), ("traffic-cone", "huge"), ("../x", "default")] {
         assert_eq!(run(&mut e, json!({"cmd": "warehouse_get", "model": m, "variant": v}))["ok"], false, "{m} {v}");
+    }
+
+    // the person's web reads also run without an engine (the app does, so they never wait for one): the same replies, for
+    // nobody else, and only for these commands
+    let get = json!({"cmd": "warehouse_get", "model": "traffic-cone", "variant": "default"});
+    assert_eq!(sketchcraft::exec_detached(&Caller::Ui, &get).unwrap()["path"], json!(path));
+    assert_eq!(sketchcraft::exec_detached(&Caller::Ui, &json!({"cmd": "warehouse_get", "model": "nope", "variant": "default"})).unwrap()["ok"], false);
+    for caller in [Caller::Plugin, agent_caller()] {
+        assert!(sketchcraft::exec_detached(&caller, &get).is_none());
+    }
+    assert!(sketchcraft::exec_detached(&Caller::Ui, &json!({"cmd": "rect", "from": [0, 0, 0], "to": [1, 1, 0]})).is_none());
+    assert!(sketchcraft::exec_detached(&Caller::Ui, &json!({"cmd": "plugin_library_install", "id": "x"})).is_none());
+    // many fetches of the same file at once (no engine to queue them): each gets the whole, checked file
+    std::fs::remove_dir_all(home.join("Warehouse/models")).unwrap();
+    let threads: Vec<_> = (0..8).map(|_| std::thread::spawn({ let get = get.clone(); move || sketchcraft::exec_detached(&Caller::Ui, &get).unwrap() })).collect();
+    for t in threads {
+        let r = t.join().unwrap();
+        assert_eq!(r["ok"], true, "{r}");
+        assert_eq!(std::fs::read_to_string(r["path"].as_str().unwrap()).unwrap(), cone);
     }
 
     // a changed file doesn't match its fingerprint: refused, and what was kept is checked again, never trusted

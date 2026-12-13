@@ -321,6 +321,25 @@ fn accept(status: u16, body: Vec<u8>) -> Result<Vec<u8>> {
     Ok(body)
 }
 
+/// The one client every in-process download uses (built on first use).
+#[cfg(target_os = "android")]
+fn client() -> &'static ureq::Agent {
+    use std::time::Duration;
+    use ureq::tls::{RootCerts, TlsConfig};
+    static CLIENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
+    CLIENT.get_or_init(|| {
+        ureq::Agent::config_builder()
+            .https_only(true)
+            .max_redirects(0)
+            .proxy(None)
+            .http_status_as_error(false)
+            .timeout_connect(Some(Duration::from_secs(CONNECT_SECS)))
+            .tls_config(TlsConfig::builder().root_certs(RootCerts::WebPki).build())
+            .build()
+            .into()
+    })
+}
+
 /// Android has no curl, so downloads run in this process. The same rules as the curl path: https only (checked before
 /// any connection), no redirect followed, 15 s to connect, `total_secs` in all, the body read up to the limit and no
 /// further, environment proxies ignored. Not the same: there is no low-speed cutoff (ureq has none), so a trickling
@@ -329,23 +348,14 @@ fn accept(status: u16, body: Vec<u8>) -> Result<Vec<u8>> {
 #[cfg(target_os = "android")]
 pub(crate) fn download_in_process(agent: &str, url: &str, total_secs: u64) -> Result<Vec<u8>> {
     use std::time::Duration;
-    use ureq::tls::{RootCerts, TlsConfig};
     if !url.starts_with("https://") {
         bail!("couldn't download that: only https addresses are fetched");
     }
-    let client: ureq::Agent = ureq::Agent::config_builder()
-        .https_only(true)
-        .max_redirects(0)
-        .proxy(None)
-        .http_status_as_error(false)
-        .user_agent(agent)
-        .timeout_connect(Some(Duration::from_secs(CONNECT_SECS)))
-        .timeout_global(Some(Duration::from_secs(total_secs)))
-        .tls_config(TlsConfig::builder().root_certs(RootCerts::WebPki).build())
-        .build()
-        .into();
+    // what differs per download (who it says it is, how long it may take) is set on the request; the rest is the one
+    // client's, kept for the run so a connection (and its TLS session) is reused for the next file from the same host
+    let request = client().get(url).config().user_agent(agent).timeout_global(Some(Duration::from_secs(total_secs))).build();
     // generic wording: the cause (a host name, a certificate) is not passed on to the person
-    let mut res = client.get(url).call().map_err(|_| anyhow::anyhow!("couldn't download that: the site couldn't be reached"))?;
+    let mut res = request.call().map_err(|_| anyhow::anyhow!("couldn't download that: the site couldn't be reached"))?;
     let status = res.status().as_u16();
     if !(200..300).contains(&status) {
         return accept(status, Vec::new());
