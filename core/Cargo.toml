@@ -35,5 +35,10 @@ zip = { version = "9", default-features = false, features = ["deflate"] }
 # O_NOFOLLOW for files an agent or a plugin writes (safety::write_output)
 libc = "0.2"
 
+[target.'cfg(target_os = "android")'.dependencies]
+# Android has no curl: downloads run in this process (plugnet::download_in_process). rustls with the bundled web roots,
+# (ureq bundles the webpki roots), no OpenSSL and no native TLS; nothing here is built for desktop or the browser.
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+
 [dev-dependencies]
 zip = { version = "9", default-features = false, features = ["deflate"] }
