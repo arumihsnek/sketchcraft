@@ -434,6 +434,8 @@ struct Scene {
     sky_strength: f32,
     ground: bool,
     ground_color: Vec3,
+    /// the model's HDRI, when it has one
+    env: Option<crate::hdri::EnvMap>,
 }
 
 const DEFAULT: [f32; 3] = [0.95, 0.94, 0.91];
@@ -541,6 +543,11 @@ fn build_scene(m: &Model, o: &PtOpts) -> Scene {
         sky_strength: o.sky_strength.max(0.0),
         ground: o.ground,
         ground_color: o.ground_color.map(linear).unwrap_or(Vec3::new(0.30, 0.30, 0.27)),
+        env: m.hdri.as_ref().and_then(|h| {
+            // a picture that can't be read is left out, and the render says so
+            let hdr = crate::hdri::decode_data(&h.data).and_then(|b| crate::hdri::parse(&b));
+            hdr.map_err(|e| crate::safety::note_skipped("HDRI", &format!("{e}; the plain sky is used"))).ok().map(|x| crate::hdri::EnvMap::new(x, h.rotation, h.strength))
+        }),
     }
 }
 
@@ -591,6 +598,34 @@ fn smith_g1(nv: f32, a: f32) -> f32 {
 
 fn schlick(f0: Vec3, c: f32) -> Vec3 {
     f0 + (Vec3::ONE - f0) * (1.0 - c).clamp(0.0, 1.0).powi(5)
+}
+
+/// The surface's response to light from `wi` seen from `wo` (both away from it; `ns` its normal): the BRDF, and the chance
+/// (per steradian) that sampling the bounce picks `wi` (the specular lobe `p_spec` of the time, else cosine).
+fn bsdf(ns: Vec3, wo: Vec3, wi: Vec3, a: f32, f0: Vec3, diffuse: Vec3, p_spec: f32) -> (Vec3, f32) {
+    let ci = ns.dot(wi);
+    if ci <= 0.0 {
+        return (Vec3::ZERO, 0.0);
+    }
+    let nwo = ns.dot(wo).max(1e-4);
+    let h = (wi + wo).normalize();
+    let nh = ns.dot(h).max(0.0);
+    let hw = h.dot(wo).max(1e-6);
+    let fr = schlick(f0, hw);
+    let dist = ggx_d(nh, a);
+    let spec = fr * (dist * smith_g1(nwo, a) * smith_g1(ci, a) / (4.0 * nwo * ci).max(1e-6));
+    let kd = (Vec3::ONE - fr) * diffuse / std::f32::consts::PI;
+    (kd + spec, p_spec * dist * nh / (4.0 * hw) + (1.0 - p_spec) * ci / std::f32::consts::PI)
+}
+
+/// How much of a light sample is kept when it could also have been found by sampling the bounce (the power heuristic).
+fn mis_weight(this: f32, other: f32) -> f32 {
+    let (a, b) = (this * this, other * other);
+    if a + b <= 0.0 {
+        0.0
+    } else {
+        a / (a + b)
+    }
 }
 
 /// The sky's light from direction `d` (z up), not counting the sun disk.
@@ -672,6 +707,9 @@ impl Scene {
         let mut beta = Vec3::ONE;
         let (mut first_albedo, mut first_n) = (Vec3::ZERO, Vec3::ZERO);
         let mut specular = true; // camera and mirror-like bounces see the sun disk
+        // the chance (per steradian) the last bounce was sampled with, when it was a bounce off a surface (the HDRI's own
+        // sampling is weighed against it); none for the camera ray and after glass
+        let mut bounce_pdf: Option<f32> = None;
         let sun = self.sun;
         let sun_e = self.sun_color * self.sun_strength;
         let mut missed = false;
@@ -691,7 +729,7 @@ impl Scene {
                     (t, n, s.normal, s.kind, s.albedo, s.rough, s.metal)
                 }
                 _ if tg > 1e-4 && tg < f32::MAX => (tg, Vec3::Z, Vec3::Z, Kind::Paint, self.ground_color, 0.9, 0.0),
-                _ if self.studio => {
+                _ if self.studio && self.env.is_none() => {
                     // a dim, neutral room around the set
                     l += beta * Vec3::splat(0.035);
                     missed = depth == 0;
@@ -699,10 +737,20 @@ impl Scene {
                 }
                 _ => {
                     missed = depth == 0;
-                    let mut s = sky(d, sun) * self.sky_strength;
-                    if specular && d.dot(sun) > SUN_COS {
-                        s += sun_e * 2000.0;
-                    }
+                    let s = match &self.env {
+                        // the HDRI is the light (and the sun is in it): after a bounce its own sampling shares the work
+                        Some(env) => match bounce_pdf {
+                            Some(p) => env.eval(d) * self.sky_strength * mis_weight(p, env.pdf(d)),
+                            None => env.eval_smooth(d) * self.sky_strength,
+                        },
+                        None => {
+                            let mut s = sky(d, sun) * self.sky_strength;
+                            if specular && d.dot(sun) > SUN_COS {
+                                s += sun_e * 2000.0;
+                            }
+                            s
+                        }
+                    };
                     l += beta * s;
                     break;
                 }
@@ -730,6 +778,7 @@ impl Scene {
                     }
                     o = p + d * 1e-3;
                     specular = true;
+                    bounce_pdf = None;
                     continue;
                 }
                 _ => {}
@@ -741,9 +790,9 @@ impl Scene {
             let f0 = Vec3::splat(0.04).lerp(albedo, metal);
             let diffuse = albedo * (1.0 - metal);
             let wo = -d;
-            let nwo = ns.dot(wo).max(1e-4);
-            // direct sun (none in a studio)
-            let cs = if self.studio { 0.0 } else { ns.dot(sun) };
+            let p_spec = 0.25 + 0.75 * metal;
+            // direct sun (none in a studio, and none with an HDRI: the picture is the light)
+            let cs = if self.studio || self.env.is_some() { 0.0 } else { ns.dot(sun) };
             if cs > 0.0 && n.dot(sun) > 0.0 {
                 // jitter within the sun disk for soft shadows
                 let (tu, tv) = frame(sun);
@@ -751,16 +800,22 @@ impl Scene {
                 let jit = (sun + tu * (r.f() - 0.5) * 2.0 * rad + tv * (r.f() - 0.5) * 2.0 * rad).normalize();
                 let vis = self.sun_visible(p + n * 1e-3, jit);
                 if vis != Vec3::ZERO {
-                    let h = (sun + wo).normalize();
-                    let nh = ns.dot(h).max(0.0);
-                    let fr = schlick(f0, h.dot(wo).max(0.0));
-                    let spec = fr * (ggx_d(nh, a) * smith_g1(nwo, a) * smith_g1(cs, a) / (4.0 * nwo * cs).max(1e-6));
-                    let kd = (Vec3::ONE - fr) * diffuse / std::f32::consts::PI;
-                    l += beta * vis * sun_e * (kd + spec) * cs;
+                    l += beta * vis * sun_e * bsdf(ns, wo, sun, a, f0, diffuse, p_spec).0 * cs;
+                }
+            }
+            // direct light from the HDRI: a direction chosen where the picture is bright, weighed against the bounce's own
+            if let Some(env) = &self.env {
+                let (wi, le, pe) = env.sample(r.f(), r.f());
+                let ci = ns.dot(wi);
+                if pe > 1e-8 && ci > 0.0 && n.dot(wi) > 0.0 {
+                    let vis = self.sun_visible(p + n * 1e-3, wi);
+                    if vis != Vec3::ZERO {
+                        let (f, pb) = bsdf(ns, wo, wi, a, f0, diffuse, p_spec);
+                        l += beta * vis * le * self.sky_strength * f * (ci * mis_weight(pe, pb) / pe);
+                    }
                 }
             }
             // next direction: diffuse or specular lobe
-            let p_spec = 0.25 + 0.75 * metal;
             let wi = if r.f() < p_spec {
                 // sample a GGX microfacet normal
                 let (u1, u2) = (r.f(), r.f());
@@ -776,18 +831,12 @@ impl Scene {
             if ci <= 0.0 || n.dot(wi) <= 0.0 {
                 break;
             }
-            let h = (wi + wo).normalize();
-            let nh = ns.dot(h).max(0.0);
-            let hw = h.dot(wo).max(1e-6);
-            let pdf_spec = ggx_d(nh, a) * nh / (4.0 * hw);
-            let pdf = p_spec * pdf_spec + (1.0 - p_spec) * ci / std::f32::consts::PI;
+            let (f, pdf) = bsdf(ns, wo, wi, a, f0, diffuse, p_spec);
             if pdf < 1e-8 {
                 break;
             }
-            let fr = schlick(f0, hw);
-            let spec = fr * (ggx_d(nh, a) * smith_g1(nwo, a) * smith_g1(ci, a) / (4.0 * nwo * ci).max(1e-6));
-            let kd = (Vec3::ONE - fr) * diffuse / std::f32::consts::PI;
-            beta *= (kd + spec) * ci / pdf;
+            beta *= f * ci / pdf;
+            bounce_pdf = Some(pdf);
             specular = rough < 0.15 && r.f() < p_spec;
             // Russian roulette
             if depth >= 3 {

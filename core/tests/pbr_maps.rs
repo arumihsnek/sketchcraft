@@ -28,7 +28,7 @@ fn flat(rgb: [u8; 3]) -> String {
     format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png))
 }
 
-/// A 2 x 2 x 0.5 slab with the brick set's colour picture on it (one tile a metre).
+/// A 2 x 2 x 0.5 slab with the brick set's colour picture on it (one tile half a metre).
 fn slab_with_bricks() -> Engine {
     let mut e = Engine::new();
     let g = run(&mut e, json!({"cmd":"begin_group","name":"Slab"}))["group"].as_u64().unwrap();
@@ -36,13 +36,18 @@ fn slab_with_bricks() -> Engine {
     let up = e.model.normal(f as _).z > 0.0;
     run(&mut e, json!({"cmd":"pushpull","face":f,"distance": if up { 0.5 } else { -0.5 }}));
     run(&mut e, json!({"cmd":"end_group"}));
-    run(&mut e, json!({"cmd":"texture","name":"Bricks","data":fixture("bricks_color.jpg", "image/jpeg"),"width":1.0,"height":1.0}));
+    run(&mut e, json!({"cmd":"texture","name":"Bricks","data":fixture("bricks_color.jpg", "image/jpeg"),"width":0.5,"height":0.5}));
     run(&mut e, json!({"cmd":"paint","ids":[g],"material":"Bricks"}));
     e
 }
 
 fn shoot(e: &mut Engine, eye: [f64; 3], sun: (f64, f64)) -> image::RgbImage {
-    let r = run(e, json!({"cmd":"photoreal","width":SIDE,"height":SIDE,"samples":24,"denoise":false,"camera":{"eye":eye,"target":[0,0,0.5],"fov":30},"sun_azimuth":sun.0,"sun_altitude":sun.1}));
+    shoot_with(e, json!({"width":SIDE,"height":SIDE,"samples":24,"denoise":false,"camera":{"eye":eye,"target":[0,0,0.5],"fov":30},"sun_azimuth":sun.0,"sun_altitude":sun.1}))
+}
+
+fn shoot_with(e: &mut Engine, mut cmd: Value) -> image::RgbImage {
+    cmd["cmd"] = json!("photoreal");
+    let r = run(e, cmd);
     let b64 = r["data"].as_str().unwrap().strip_prefix("data:image/png;base64,").unwrap();
     image::load_from_memory(&base64::engine::general_purpose::STANDARD.decode(b64).unwrap()).unwrap().to_rgb8()
 }
@@ -52,7 +57,7 @@ fn lum(p: &image::Rgb<u8>) -> f32 {
 }
 
 fn mean_abs_diff(a: &image::RgbImage, b: &image::RgbImage) -> f32 {
-    a.pixels().zip(b.pixels()).map(|(p, q)| (lum(p) - lum(q)).abs()).sum::<f32>() / (SIDE * SIDE) as f32
+    a.pixels().zip(b.pixels()).map(|(p, q)| (lum(p) - lum(q)).abs()).sum::<f32>() / (a.width() * a.height()) as f32
 }
 
 fn brightest(img: &image::RgbImage) -> f32 {
@@ -61,7 +66,8 @@ fn brightest(img: &image::RgbImage) -> f32 {
 
 fn save(name: &str, img: &image::RgbImage) {
     if let Ok(dir) = std::env::var(SAMPLE_DIR_ENV) {
-        let big = image::imageops::resize(img, SIDE * 8, SIDE * 8, image::imageops::FilterType::Nearest);
+        let scale = (384 / img.width()).max(1);
+        let big = image::imageops::resize(img, img.width() * scale, img.height() * scale, image::imageops::FilterType::Nearest);
         big.save(std::path::Path::new(&dir).join(format!("{name}.png"))).unwrap();
     }
 }
@@ -177,4 +183,124 @@ fn glb_carries_the_maps() {
     assert_eq!(mat["pbrMetallicRoughness"]["metallicFactor"], 0.0, "no metalness picture: its own number");
     assert_eq!(mat["normalTexture"]["scale"], 1.5);
     assert_eq!(doc["images"].as_array().unwrap().len(), 3);
+}
+
+// ----- HDRI (#44) ------------------------------------------------------------------------------------------------
+
+fn sky_file() -> String {
+    fixture("sky_256.hdr", "application/octet-stream")
+}
+
+/// A .hdr (flat scanlines) of 64 x 32: a bright patch 30 degrees above the horizon straight toward +X, a dim even sky elsewhere.
+fn patch_file() -> String {
+    let mut f = b"#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 32 +X 64\n".to_vec();
+    for y in 0..32 {
+        for x in 0..64 {
+            f.extend_from_slice(&if (30..34).contains(&x) && (9..13).contains(&y) { [200, 190, 170, 134] } else { [90, 100, 120, 126] });
+        }
+    }
+    format!("data:application/octet-stream;base64,{}", base64::engine::general_purpose::STANDARD.encode(f))
+}
+
+fn centre_lum(img: &image::RgbImage) -> f32 {
+    let (w, h) = img.dimensions();
+    let mut sum = 0.0;
+    for y in h / 2 - 4..h / 2 + 4 {
+        for x in w / 2 - 4..w / 2 + 4 {
+            sum += lum(img.get_pixel(x, y));
+        }
+    }
+    sum / 64.0
+}
+
+#[test]
+fn an_hdri_is_checked_kept_and_cleared() {
+    let mut e = slab_with_bricks();
+    assert!(e.exec_json(&json!({"cmd":"hdri","rotation":10.0}).to_string())["ok"] == false, "nothing to turn yet");
+    let r = run(&mut e, json!({"cmd":"hdri","data":sky_file(),"rotation":-90.0,"strength":99.0}));
+    assert_eq!(r["hdri"]["size"], json!([256, 128]));
+    let h = e.model.hdri.clone().unwrap();
+    assert_eq!((h.rotation, h.strength), (270.0, sketchcraft::hdri::MAX_STRENGTH), "turned into 0..360 and held to its range");
+    // turning it keeps the picture
+    run(&mut e, json!({"cmd":"hdri","rotation":45.0}));
+    assert_eq!(e.model.hdri.as_ref().unwrap().data, h.data);
+    // the file keeps it; a file from before it opens unchanged
+    let back: sketchcraft::model::Model = serde_json::from_str(&serde_json::to_string(&e.model).unwrap()).unwrap();
+    assert_eq!(back.hdri, e.model.hdri);
+    let mut old = serde_json::to_value(&e.model).unwrap();
+    old.as_object_mut().unwrap().remove("hdri");
+    assert!(serde_json::from_value::<sketchcraft::model::Model>(old).unwrap().hdri.is_none());
+    // what isn't a usable HDRI is refused, and the one set stays
+    for bad in ["not base64 !!", "data:image/png;base64,AAAA", &fixture("bricks_color.jpg", "image/jpeg")] {
+        let r = e.exec_json(&json!({"cmd":"hdri","data":bad}).to_string());
+        assert_eq!(r["ok"], false, "{bad:.30}");
+    }
+    assert_eq!(e.model.hdri.as_ref().unwrap().data, h.data);
+    // a plugin or an agent may light a model as it may paint it
+    let r = e.exec_value_as(&sketchcraft::policy::Caller::Plugin, json!({"cmd":"hdri","strength":2.0}));
+    assert_eq!(r["ok"], true, "{r}");
+    run(&mut e, json!({"cmd":"hdri","clear":true}));
+    assert!(e.model.hdri.is_none());
+}
+
+#[test]
+fn an_hdri_lights_and_shows_behind_the_model() {
+    let mut e = slab_with_bricks();
+    let cam = json!({"eye":[7,-6,0.9],"target":[0,0,1.1],"fov":42});
+    let shot = |e: &mut Engine| shoot_with(e, json!({"width":96,"height":64,"samples":24,"denoise":false,"camera":cam,"sun_azimuth":200,"sun_altitude":40}));
+    let plain = shot(&mut e);
+    run(&mut e, json!({"cmd":"hdri","data":sky_file()}));
+    let lit = shot(&mut e);
+    run(&mut e, json!({"cmd":"hdri","strength":0.2}));
+    let dim = shot(&mut e);
+    save("hdri_plain_sky", &plain);
+    save("hdri_kloofendal", &lit);
+    save("hdri_kloofendal_dim", &dim);
+    // not black; the picture's light is what lights it (a different picture than the plain sky), and strength scales it
+    let mean = |i: &image::RgbImage| i.pixels().map(lum).sum::<f32>() / (i.width() * i.height()) as f32;
+    assert!(mean(&lit) > 20.0, "not black: {}", mean(&lit));
+    assert!(mean_abs_diff(&plain, &lit) > 2.0, "the HDRI is the light, not the plain sky");
+    assert!(mean(&dim) < 0.7 * mean(&lit), "strength: {} against {}", mean(&dim), mean(&lit));
+    // the camera sees the picture behind the model: the top row is sky blue in the Poly Haven picture
+    let top = lit.get_pixel(48, 1);
+    assert!(top[2] > top[0], "blue sky behind: {top:?}");
+}
+
+#[test]
+fn turning_the_hdri_turns_the_light() {
+    // a bright patch toward +X: the slab's +X side is lit with the picture as it is, and dark when it is turned half way round
+    let mut e = slab_with_bricks();
+    run(&mut e, json!({"cmd":"hdri","data":patch_file()}));
+    let side = |e: &mut Engine| shoot_with(e, json!({"width":48,"height":32,"samples":48,"denoise":false,"camera":{"eye":[6,0,0.25],"target":[0,0,0.25],"fov":28}}));
+    let toward = side(&mut e);
+    run(&mut e, json!({"cmd":"hdri","rotation":180.0}));
+    let away = side(&mut e);
+    save("hdri_patch_rotation_0", &toward);
+    save("hdri_patch_rotation_180", &away);
+    assert!(centre_lum(&toward) > 1.5 * centre_lum(&away), "lit side {} against turned away {}", centre_lum(&toward), centre_lum(&away));
+}
+
+#[test]
+fn a_pbr_set_renders_under_an_hdri() {
+    // the issue's test: a CC0 PBR set (colour, roughness, normal) under a CC0 HDRI
+    let mut e = slab_with_bricks();
+    run(&mut e, json!({"cmd":"material","name":"Bricks","roughness_map":fixture("bricks_roughness.jpg", "image/jpeg"),"normal_map":fixture("bricks_normal.jpg", "image/jpeg")}));
+    run(&mut e, json!({"cmd":"hdri","data":sky_file(),"rotation":200.0}));
+    let cam = json!({"eye":[3.2,-3.2,1.9],"target":[0,0,0.3],"fov":34});
+    let with_set = shoot_with(&mut e, json!({"width":240,"height":150,"samples":48,"exposure":0.55,"camera":cam}));
+    run(&mut e, json!({"cmd":"material","name":"Bricks","roughness_map":"","normal_map":""}));
+    let without = shoot_with(&mut e, json!({"width":240,"height":150,"samples":48,"exposure":0.55,"camera":cam}));
+    // the same set made metal: the roughness picture (times the number) decides how sharp the sky shows in it
+    run(&mut e, json!({"cmd":"material","name":"Bricks","roughness_map":fixture("bricks_roughness.jpg", "image/jpeg"),"normal_map":fixture("bricks_normal.jpg", "image/jpeg"),"metalness":0.9}));
+    let metal_rough = shoot_with(&mut e, json!({"width":240,"height":150,"samples":48,"exposure":0.55,"camera":cam}));
+    run(&mut e, json!({"cmd":"material","name":"Bricks","roughness":0.25}));
+    let metal_smooth = shoot_with(&mut e, json!({"width":240,"height":150,"samples":48,"exposure":0.55,"camera":cam}));
+    save("pbr_set_metal_rough_under_hdri", &metal_rough);
+    save("pbr_set_metal_smoother_under_hdri", &metal_smooth);
+    assert!(mean_abs_diff(&metal_rough, &metal_smooth) > 0.5, "the roughness number scales the roughness picture");
+    save("pbr_set_under_hdri", &with_set);
+    save("pbr_colour_only_under_hdri", &without);
+    assert!(brightest(&with_set) > 40.0, "not black");
+    let diff = mean_abs_diff(&with_set, &without);
+    assert!(diff > 0.5, "the roughness and normal pictures show: {diff}");
 }

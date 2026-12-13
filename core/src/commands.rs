@@ -1432,7 +1432,7 @@ impl Engine {
             c @ (
                 Command::Paint { .. } | Command::Texture { .. } | Command::Purge { .. } |
                 Command::DeleteMaterial { .. } | Command::PurgeMaterials { .. } | Command::Skins { .. } |
-                Command::SaveSkin { .. } | Command::Material { .. }
+                Command::SaveSkin { .. } | Command::Material { .. } | Command::Hdri { .. }
             ) => self.run_paint(c),
             c @ (Command::TextureProject { .. } | Command::TextureUv { .. } | Command::TexturePosition { .. } | Command::TextureFrame { .. }) => self.run_projection(c),
             c @ (Command::UvSeam { .. } | Command::UvUnwrap { .. } | Command::UvPack { .. } | Command::UvLightmap { .. } | Command::UvSet { .. } | Command::UvTransform { .. } | Command::UvInfo { .. }) => self.run_uv(c),

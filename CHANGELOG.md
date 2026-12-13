@@ -7,6 +7,10 @@ What changed in each SketchCraft release, newest first. The format follows
 ## [Unreleased]
 
 ### Added
+- **HDRI lighting (Refs #44).** A Radiance .hdr picture (equirectangular, up to 4096 x 2048) can light the photoreal render
+  and Render with Blender instead of the plain sky, with a rotation and a strength. The path tracer samples it by
+  brightness (importance sampling, weighed against the surface's own bounce), so a small bright sun in it renders cleanly.
+  The picture is kept in the model; `hdri {data, rotation, strength, clear}` sets it for agents and plugins.
 - **Roughness, metalness and normal maps (Refs #44).** A material with a picture can carry the other pictures of a free PBR
   set (ambientCG, Poly Haven). The photoreal renderer uses them (a GGX surface whose roughness and metalness vary across the
   picture, and a normal map with tangents from the picture's own layout), they go into .glb as the metallic-roughness and

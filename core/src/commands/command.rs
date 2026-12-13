@@ -1508,6 +1508,20 @@ pub enum Command {
         #[serde(default)]
         normal_strength: Option<f32>,
     },
+    /// Light renders with an HDRI: `data` is a Radiance .hdr file (equirectangular, up to 4096 x 2048, 16 MB) as a data: URL
+    /// or base64. `rotation` degrees turns it counter-clockwise (seen from above), `strength` 0..20 scales its light (1 as
+    /// drawn); either alone changes the one already set. The photoreal render and Render with Blender light the model with it
+    /// and show it behind (the sun lamp is off: the picture is the light). `clear` takes it off.
+    Hdri {
+        #[serde(default)]
+        data: Option<String>,
+        #[serde(default)]
+        rotation: Option<f32>,
+        #[serde(default)]
+        strength: Option<f32>,
+        #[serde(default)]
+        clear: bool,
+    },
     /// Is Blender installed? Where it is and its version (the person's own command: it runs a program).
     BlenderInfo {
         #[serde(default)]

@@ -131,6 +131,16 @@ them as the .glb's metallic-roughness and normal pictures, which it makes into a
 exports. Agents and plugins set them with `material {name, roughness_map, metalness_map, normal_map, normal_strength}`
 (PNG or JPEG data: URLs; `""` takes one off). The material needs its picture first (`texture`).
 
+### HDRI lighting
+
+A **Radiance .hdr** picture (an equirectangular HDRI, up to 4096 x 2048; free ones at [Poly Haven](https://polyhaven.com/hdris)
+are CC0) can light the render in place of the plain sky: the model is lit by what is in the picture and the picture shows
+behind it. It has a **rotation** (degrees, counter-clockwise seen from above; the middle of the picture looks along the red
+axis) and a **strength**. The sun lamp is off while an HDRI is set (the sun is in the picture). The path tracer samples the
+picture by brightness, so a small bright sun in it still lights cleanly. Render with Blender gets the same picture as its
+world. `.exr` files aren't read: convert them to .hdr first. The picture is kept in the model file (a model with one opens
+read-only in older versions). Agents and plugins use `hdri {data, rotation, strength, clear}`.
+
 ### Live render
 
 **Live render** (a checkbox at the top of the **Previz** right panel, also **View › Live render**) shows the model lit by

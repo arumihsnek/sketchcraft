@@ -37,6 +37,7 @@ pub mod edges;
 pub mod roundcorner;
 pub mod entities;
 pub mod environment;
+pub mod hdri;
 pub mod export;
 pub mod export2;
 pub mod webexport;
