@@ -120,6 +120,17 @@ custom), exposure, sunlight, sky light, sun color, light bounces, a plain
 background color and the ground. **Finish** in the right panel sets each
 material: matte, satin, gloss, metal, glass, glow.
 
+### PBR sets: roughness, metalness and normal maps
+
+A material with a picture can also carry the other pictures of a free PBR set (for example a CC0 set from
+[ambientCG](https://ambientcg.com) or Poly Haven): a **roughness map**, a **metalness map** and a **normal map** (the
+OpenGL kind, green up). They are laid the way the colour picture is, so the set lines up. A roughness or metalness map
+multiplies the material's own **Roughness** / **Metalness** number (with no number set, the map alone decides); the
+normal map's **Strength** (0 to 4) scales its bumps. The photoreal render and Render with Blender use them (Blender gets
+them as the .glb's metallic-roughness and normal pictures, which it makes into a Principled BSDF), and so do glTF/GLB
+exports. Agents and plugins set them with `material {name, roughness_map, metalness_map, normal_map, normal_strength}`
+(PNG or JPEG data: URLs; `""` takes one off). The material needs its picture first (`texture`).
+
 ### Live render
 
 **Live render** (a checkbox at the top of the **Previz** right panel, also **View › Live render**) shows the model lit by
