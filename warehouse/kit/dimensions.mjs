@@ -176,3 +176,12 @@ export const HELD = Object.freeze({
   tote: [0.3, 0.12, 0.32], briefcase: [0.4, 0.08, 0.28], shopping: [0.28, 0.16, 0.36],
   backpack: { size: [0.34, 0.16, 0.5], up: 0.55, strap: [0.05, 0.012] }, // its width, depth and height, how high its foot is on the back (a fraction of the figure's height), and its shoulder straps' width and thickness
 });
+
+// Entertainment: previs set pieces, playground and sport equipment, and party and beach things (generic, unbranded).
+export const PLAY_COLOURS = ["carRed", "carBlue", "carYellow", "carGreen", "carOrange", "playPink", "playPurple"];
+/** film apple boxes: the four standard heights (full, half, quarter, pancake) over one 20 x 12 in footprint */
+export const APPLE_BOX = Object.freeze({ length: 0.508, width: 0.305, height: { full: 0.203, half: 0.102, quarter: 0.051, pancake: 0.025 } });
+export const TRIPOD_LEGS = 3; // the feet of a tripod, light stand or C-stand stand at the corners of a triangle
+export const TENNIS = Object.freeze({ netLength: 12.8, postHeight: 1.07, centreHeight: 0.914, postOffset: 0.914 }); // a net hangs 91.4 cm high at the centre; the posts stand 91.4 cm outside the doubles lines
+export const BASKETBALL = Object.freeze({ rimHeight: 3.05, rimDiameter: 0.457, backboard: [1.83, 1.07], boardBottom: 0.15, rimReach: 0.15 }); // 10 ft rim; the backboard's lower edge is 15 cm below it
+export const PING_PONG = Object.freeze({ length: 2.74, width: 1.525, height: 0.76, netHeight: 0.1525, netOverhang: 0.1525 });
