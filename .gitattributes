@@ -1,0 +1,5 @@
+# GitHub language stats (linguist). Diffs and builds are unaffected.
+# Opal is a third-party Ruby-to-JavaScript compiler bundled as-is (see app/public/ruby/README.md).
+app/public/ruby/*.js linguist-vendored
+# Translation string tables: data, not code.
+app/src/locale-*.ts linguist-detectable=false
