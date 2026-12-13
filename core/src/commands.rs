@@ -39,6 +39,7 @@ mod drawings;
 mod files;
 mod groups;
 mod library;
+pub use library::exec_detached;
 mod media;
 mod paint;
 mod projection;
