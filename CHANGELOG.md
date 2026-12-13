@@ -15,6 +15,12 @@ What changed in each SketchCraft release, newest first. The format follows
   guest's Clear takes out only their own strokes, the host's takes out all, and a late joiner gets the pad with the model.
   An AI guest can draw on it through its control API.
 
+### Fixed
+- **Android: the Warehouse, the plugin library, plugins' downloads and Map region work (Refs #722).** They said
+  "couldn't be reached" because every download ran the system's `curl`, and Android has none. On Android the app now
+  downloads inside itself (rustls, no OpenSSL) under the same rules: https only, no redirect followed, a 15 second connect
+  and 2 minute overall limit, a 32 MB cap read as it arrives. Desktop still uses `curl`, unchanged.
+
 ## [0.3.19] - 2026-12-12
 
 ### Added
