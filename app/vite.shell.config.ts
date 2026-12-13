@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { BUILD_TARGETS } from "./build-targets.mjs";
 import { defineConfig, type Plugin } from "vite";
 import english from "./src/locale-en";
 import { LANGUAGE_IDS, LANGUAGE_TABLE, type Language } from "./src/languages";
@@ -29,7 +30,7 @@ export default defineConfig({
   build: {
     outDir: SHELL_OUT,
     emptyOutDir: true,
-    target: ["safari15", "chrome100", "firefox100"],
+    target: BUILD_TARGETS,
     cssCodeSplit: false,
     lib: { entry: "src/viewer/shell.ts", name: "SketchCraftShell", formats: ["iife"], fileName: () => "shell.js", cssFileName: "viewer" },
   },
