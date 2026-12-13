@@ -7,20 +7,29 @@ import { describe, expect, it, vi } from "vitest";
 const source = fs.readFileSync(path.resolve(__dirname, "../public/boot-guard.js"), "utf8");
 
 function page(mountedChildren: number) {
-  const shownNodes: { className: string; text: string[] }[] = [];
+  const state = { mountedChildren };
+  const shownNodes: { className: string; text: string[]; node: unknown }[] = [];
   const listeners: Record<string, (e: unknown) => void> = {};
   const el = (tag: string) => {
     const node = { tag, className: "", textContent: "", children: [] as unknown[], setAttribute() {}, appendChild(c: unknown) { this.children.push(c); } };
     return node;
   };
   const document = {
-    getElementById: () => ({ childElementCount: mountedChildren }),
+    getElementById: () => ({ childElementCount: state.mountedChildren }),
     createElement: el,
-    body: { appendChild: (n: { className: string; children: { textContent: string }[] }) => shownNodes.push({ className: n.className, text: n.children.map((c) => c.textContent) }) },
+    body: {
+      appendChild(n: { className: string; children: { textContent: string }[]; parentNode?: unknown }) {
+        n.parentNode = this;
+        shownNodes.push({ className: n.className, text: n.children.map((c) => c.textContent), node: n });
+      },
+      removeChild(n: unknown) {
+        shownNodes.splice(shownNodes.findIndex((s) => s.node === n), 1);
+      },
+    },
   };
   const window = { addEventListener: (type: string, fn: (e: unknown) => void) => (listeners[type] = fn) };
-  vm.runInNewContext(source, { window, document, navigator: { userAgent: "Old Safari" }, setTimeout });
-  return { shownNodes, fail: (message: string) => listeners.error({ message, filename: "index.js", lineno: 7 }) };
+  vm.runInNewContext(source, { window, document, navigator: { userAgent: "Old Safari" }, setTimeout, setInterval, clearInterval });
+  return { shownNodes, state, fail: (message: string) => listeners.error({ message, filename: "index.js", lineno: 7 }) };
 }
 
 describe("boot guard", () => {
@@ -52,6 +61,20 @@ describe("boot guard", () => {
       ok.fail("a stray error after the app started");
       vi.advanceTimersByTime(30000);
       expect(ok.shownNodes).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("takes the notice away when a slow start mounts after it", () => {
+    vi.useFakeTimers();
+    try {
+      const p = page(0);
+      vi.advanceTimersByTime(20100);
+      expect(p.shownNodes).toHaveLength(1);
+      p.state.mountedChildren = 1;
+      vi.advanceTimersByTime(1100);
+      expect(p.shownNodes).toHaveLength(0);
     } finally {
       vi.useRealTimers();
     }

@@ -4,6 +4,7 @@
 (function () {
   var GRACE_MS = 4000; // an error early in loading is not yet a failure: the app may still mount
   var GIVE_UP_MS = 20000; // nothing has appeared by then
+  var RECHECK_MS = 1000; // a slow start can still mount after the notice: then take it away
   var shown = false;
   var firstError = "";
 
@@ -32,6 +33,11 @@
     line(box, "p", "If you report this, include the lines below.");
     line(box, "pre", [firstError || "(no error was reported)", navigator.userAgent].join("\n"));
     document.body.appendChild(box);
+    var recheck = setInterval(function () {
+      if (!mounted()) return;
+      clearInterval(recheck);
+      if (box.parentNode) box.parentNode.removeChild(box);
+    }, RECHECK_MS);
   }
 
   window.addEventListener(
