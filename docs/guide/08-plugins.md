@@ -6,9 +6,9 @@ Plugins add commands to SketchCraft. Find them in **File › Plugins ▸** or by
 name in **Shift+S**.
 
 Two plugins come with the app (Cut list and Map region). The rest are free
-downloads: **File › Plugins ▸ Get more plugins…** opens
-[trysketchcraft.com/plugins](https://trysketchcraft.com/plugins/) in your browser;
-download one, then **Manage plugins… › Install from file…**. Trace a GIF, Shelf unit,
+downloads: pick one in **Window › Manage plugins… › Browse** and press **Install**, or use **File › Plugins ▸ Get more
+plugins…**, which opens [trysketchcraft.com/plugins](https://trysketchcraft.com/plugins/) in your browser; download one,
+then **Manage plugins… › Install from file…** (see [Adding and managing plugins](#adding-and-managing-plugins)). Trace a GIF, Shelf unit,
 Stud wall, Copy along a path, Scatter, Terrain builder, Cabinets, Quantities, Blueprint trace, Edges to tubes, Unfold to flat and Selection filters are downloads, described below. A downloaded plugin may come with a
 sample file of its own (Trace a GIF has a dancing bird).
 
@@ -207,9 +207,24 @@ with real gaps between them: open a panel to reshape its cage.
 
 ## Adding and managing plugins
 
-**File › Plugins ▸ Manage plugins…** lists them all. Turn each on or off,
-remove ones you added (they're moved aside, not deleted), and **Install from
-file…** to add a plugin someone sent you as a `.zip`.
+![The plugin gallery](images/plugin-gallery.jpg)
+
+**Window › Manage plugins…** (or **File › Plugins ▸ Manage plugins…**) opens the plugin gallery. Its header says how many
+plugins there are, and that they are all free, run offline and need no account.
+
+- **Browse** shows every plugin as a card with a picture, a one-line description, who made it, a badge (**Official**, for
+  example) and its topics. Narrow it with **Search plugins**, the **All / Official / Reviewed / Community**
+  buttons, or a topic: **Architecture**, **Concept art**, **Game dev**, **Utilities**, **Woodworking**, **Terrain**. **Install**
+  adds the plugin.
+- **Installed** lists what you have. Turn each plugin on or off with its tick box, run its commands from here, and
+  remove ones you added (they're moved aside, not deleted). **Check for updates** looks now; **Check for plugin updates once a
+  day** and **Update plugins automatically when the update adds no web addresses** are tick boxes. A plugin that fetches
+  anything from the web says where from (Map region: overpass-api.de).
+
+At the bottom of the window, **Install from file…** adds a plugin someone sent you as a `.zip` (or a SketchUp Ruby extension, `.rbz`
+or `.rb`), and **Open plugins folder** shows where they live. Every plugin runs in a sandbox: it changes only your model and
+opens only the files you pick. **Get more plugins…** (also under **File › Plugins ▸**) opens
+[trysketchcraft.com/plugins](https://trysketchcraft.com/plugins/) in your browser.
 
 ## SketchUp Ruby scripts
 
