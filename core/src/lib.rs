@@ -95,6 +95,7 @@ pub mod joinery;
 pub mod plugins;
 pub mod quantities;
 pub mod plugcatalog;
+pub mod plugcheck;
 pub mod plugnet;
 pub mod warehouse;
 pub mod policy;

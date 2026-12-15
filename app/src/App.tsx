@@ -99,7 +99,9 @@ import { LayoutStage } from "./paper/LayoutStage";
 import { LayoutInspector } from "./paper/Inspector";
 import { AppearanceDialog, WorkspaceDialog } from "./appearance";
 import { WorkspaceStrip } from "./wsstrip";
-import { Toolbar } from "./toolbar";
+import { setExtraButtons, Toolbar } from "./toolbar";
+import { ArrangeLayer, FloatingSets, Grip, PanelHandle, panelStyle, ToolDocks, useArrangement, useDesktop, useSetName, type SetLook } from "./arranger";
+import { isMoved, MAIN, PLUGIN_SET, split, tracks, type Edge } from "./arrange";
 import { loadPlugins, PluginFormDialog, PluginResultDialog, PluginsDialog, type Plugin, type PluginsTab } from "./plugins";
 import { usePlugins } from "./useplugins";
 import { WarehouseDialog } from "./warehouseui";
@@ -1056,6 +1058,10 @@ function ModelingApp() {
     void run({ cmd: "lay_out_parts", on: false });
   }, [run]);
   const { skin, wearSkin, follow, setFollow, wsId, layout, setLayout, ws, editWs, switchWs, tray, setTray, trayOpen, setTrayOpen } = useLook({ tool, chooseTool, setStyles, setTab });
+  // tool sets and panels pulled out, docked and locked (#627): a desktop pointer only, kept per layout and workspace
+  const movable = useDesktop();
+  const setName = useSetName();
+  const arr = useArrangement(`${layout}/${wsId}`, movable);
   // Layout: the paper covers the 3D view, which stays loaded (and paused) underneath
   const inLayout = wsId === "layout";
   wsIdRef.current = wsId;
@@ -1549,6 +1555,7 @@ function ModelingApp() {
     toggleFourViews: () => setFourViews(!fourViews),
     scratchpad: padUi.open,
     toggleScratchpad: () => setPadOpen(!padUi.open),
+    arrange: movable ? { locked: arr.locked, moved: isMoved(arr.a), lock: arr.lock, reset: arr.reset } : undefined,
     laidOut: !!scene?.laid_out,
     layOutParts: () => (scene?.laid_out ? backFromLaidOut() : void run({ cmd: "lay_out_parts", on: true })),
     toggleStyle: (k) =>
@@ -2098,8 +2105,8 @@ function ModelingApp() {
   const partsOnly = sel.faces.length + sel.edges.length > 0 && sel.groups.length + sel.instances.length === 0;
   const inspector = channelEl && !partsOnly ? channelEl : oldInspector;
 
-  const sidePanel = (
-    <aside className="panel left">
+  const sideBody = (
+    <>
       {layout === "web" && (
         <div className="web-panel-head">
           <p>{tabLabel(curTab)}</p>
@@ -2175,11 +2182,52 @@ function ModelingApp() {
         {curTab === "views" && wsId === "previz" && <CamerasSection tool={tool} setTool={chooseTool} />}
         {curTab === "views" && viewsEl}
       </div>
+    </>
+  );
+
+  // ---- what was moved (#627)
+  const allExtra = animateWs ? [...pluginButtons, ...animShelf] : pluginButtons;
+  setExtraButtons(allExtra);
+  // the Web layout's panels are its own floating cards, and its model runs under everything: its tool sets can float, not dock
+  const canDock = movable && layout !== "web";
+  const sorted = split(ws.tools, allExtra.map((b) => b.id), arr.a);
+  const barPlace = canDock ? arr.a.sets[MAIN] : undefined;
+  const movedSets = [...sorted.sets, ...(barPlace ? [{ id: MAIN, tools: sorted.bar[0] ?? [], groups: sorted.plugins.length ? [...sorted.bar, sorted.plugins] : sorted.bar, place: barPlace }] : [])];
+  const chip = (
+    <label className="chip" style={{ background: hex(color) }} title={tr("app.paintColor")}>
+      <input type="color" value={hex(color)} onChange={(e) => (setColor(unhex(e.target.value)), chooseTool("paint"))} />
+    </label>
+  );
+  const paintMoved = sorted.sets.some((s) => s.tools.includes("paint"));
+  const setLook: SetLook = { tool, choose: (id) => chooseTool(id as Tool), iconStyle: layout === "side" ? "workshop" : "default", chip };
+  const rightShown = (ws.showRight || trayLeft) && !merged;
+  const home = { left: (merged ? "right" : "left") as Edge, right: "right" as Edge };
+  const rightWidth = trayLeft ? (layout === "desktop" ? "var(--right-w, clamp(260px, 30vw, 440px))" : "var(--right-w, clamp(240px, 22vw, 300px))") : "var(--right-w, 272px)";
+  const arranged = canDock && (Object.keys(arr.a.panels).length > 0 || (!inLayout && movedSets.some((s) => s.place.at !== "float")));
+  const grid = tracks(
+    [
+      { id: "left", home: home.left, width: merged ? "var(--right-w, clamp(185px, 24vw, 288px))" : "var(--left-w, 248px)", shown: showSide },
+      { id: "right", home: home.right, width: rightWidth, shown: rightShown },
+    ],
+    arr.a,
+    layout === "desktop" || merged ? "auto" : "52px",
+  );
+  const gridStyle = arranged ? ({ gridTemplateColumns: grid.columns, gridTemplateRows: grid.rows, "--col-left": grid.left, "--col-right": grid.right } as CSSProperties) : {};
+  const sideOf = (id: "left" | "right") => (canDock ? (arr.a.panels[id]?.at ?? home[id]) : home[id]);
+  // a panel's handle, and where it is when it floats
+  const leftFloat = canDock ? panelStyle(arr.a, "left") : undefined;
+  const rightFloat = canDock ? panelStyle(arr.a, "right") : undefined;
+  const panelClass = (id: "left" | "right") => (canDock && arr.a.panels[id] ? (arr.a.panels[id]!.at === "float" ? " floating" : ` at-${arr.a.panels[id]!.at}`) : "");
+
+  const sidePanel = (
+    <aside className={`panel left${panelClass("left")}`} style={leftFloat}>
+      {canDock && <PanelHandle id="left" home={home.left} label={tr("tab.objects")} arr={arr} />}
+      {sideBody}
     </aside>
   );
 
   return (
-    <div className={`app ${inLayout ? "ws-layout" : ""} ${showSide ? "" : "no-left"} ${(ws.showRight || trayLeft) && !merged ? "" : "no-right"} ${trayLeft ? "tray-on" : ""} ${ws.dock === "left" ? "dock-left" : ws.dock === "classic" ? "dock-classic" : ""} ${merged ? "panels-right" : ""} ${layout === "web" ? "web-layout" : ""} ${layout === "desktop" ? "desktop-layout" : ""}`} style={panelW.style}>
+    <div className={`app ${arranged ? "arranged " : ""}${inLayout ? "ws-layout" : ""} ${showSide ? "" : "no-left"} ${(ws.showRight || trayLeft) && !merged ? "" : "no-right"} ${trayLeft ? "tray-on" : ""} ${ws.dock === "left" ? (barPlace ? "" : "dock-left") : ws.dock === "classic" ? "dock-classic" : ""} ${merged ? "panels-right" : ""} ${layout === "web" ? "web-layout" : ""} ${layout === "desktop" ? "desktop-layout" : ""}`} style={{ ...panelW.style, ...gridStyle }}>
       {layout === "desktop" ? (
         <header className={`su-top${hasNativeMenus() ? " native" : ""}`}>
           <div className="su-title" data-tauri-drag-region>
@@ -2384,11 +2432,12 @@ function ModelingApp() {
 
         {!inLayout && (
         <>
-        <Toolbar groups={ws.tools} tool={tool} choose={(id) => chooseTool(id as Tool)} vertical={ws.dock === "left"} oneColumn={layout === "web"} reserve={layout === "desktop" ? 210 : 0} iconStyle={layout === "side" ? "workshop" : "default"} grow={ws.dock === "bottom" ? "up" : "down"} onCustomize={() => setShowWs(true)} extra={animateWs ? [...pluginButtons, ...animShelf] : pluginButtons}>
-          <label className="chip" style={{ background: hex(color) }} title={tr("app.paintColor")}>
-            <input type="color" value={hex(color)} onChange={(e) => (setColor(unhex(e.target.value)), chooseTool("paint"))} />
-          </label>
+        {!barPlace && sorted.bar.length + sorted.plugins.length > 0 && (
+        <Toolbar groups={sorted.bar} tool={tool} choose={(id) => chooseTool(id as Tool)} vertical={ws.dock === "left"} oneColumn={layout === "web"} reserve={layout === "desktop" ? 210 : 0} iconStyle={layout === "side" ? "workshop" : "default"} grow={ws.dock === "bottom" ? "up" : "down"} onCustomize={() => setShowWs(true)} extra={sorted.plugins.length ? allExtra : []}
+          grip={movable ? (g, first) => { const id = first && canDock ? MAIN : sorted.plugins.includes(g[0]) ? PLUGIN_SET : g[0]; return <Grip unit={{ kind: "set", id }} label={setName(id)} arr={arr} of={id === MAIN ? ".toolbar" : ".tool-group"} tools={g} docks={canDock} />; } : undefined}>
+          {!paintMoved && chip}
         </Toolbar>
+        )}
 
         <div className={`views${viewsMore ? " more" : ""}`}>
           {/* scene tabs, one click away (SketchUp): always in the Desktop layout, in the others once there are scenes */}
@@ -2799,15 +2848,18 @@ function ModelingApp() {
         {menu && scene && <ContextMenu x={menu.x} y={menu.y} close={() => setMenu(null)} items={contextItems(scene, sel, run, setSel, () => api.current?.fit(), api.current?.sectionPlane(), (id) => api.current?.editCage(id), say, { subdivide: askSubdivide, subdBox: addSubdBox, projectTexture: askProjection, positionTexture: askPosition, simplify: askSimplify }, menuActions, tr)} />}
       </main>
 
-      {!merged && <aside className="panel right">{trayOn && !inLayout && !channelBoxOn ? <ClassicTray panels={trayPanels} open={trayOpen} onToggle={toggleTray} /> : inspector}</aside>}
+      {canDock && !inLayout && <ToolDocks sets={movedSets} arr={arr} look={setLook} />}
+      {movable && !inLayout && <FloatingSets sets={movedSets} arr={arr} look={setLook} docks={canDock} />}
+      {movable && <ArrangeLayer arr={arr} look={setLook} docks={canDock} />}
+      {!merged && <aside className={`panel right${panelClass("right")}`} style={rightFloat}>{canDock && <PanelHandle id="right" home={home.right} label={tr("tab.properties")} arr={arr} />}{trayOn && !inLayout && !channelBoxOn ? <ClassicTray panels={trayPanels} open={trayOpen} onToggle={toggleTray} /> : inspector}</aside>}
       {layout !== "web" && (
         <>
           {/* the panels' inner edges: drag to make them wider or narrower (#338) */}
-          {showSide && !merged && !trayLeft && <PanelSplitter key="l" panel=".app > .panel.left" edge="right" side="left" set={panelW.set} label={tr("panel.resize")} />}
+          {showSide && !merged && !trayLeft && !leftFloat && <PanelSplitter key={`l${sideOf("left")}`} panel=".app > .panel.left" edge={sideOf("left") === "left" ? "right" : "left"} side="left" set={panelW.set} label={tr("panel.resize")} />}
           {merged ? (
-            showSide && <PanelSplitter key="m" panel=".app > .panel.left" edge="left" side="right" set={panelW.set} label={tr("panel.resize")} />
+            showSide && !leftFloat && <PanelSplitter key={`m${sideOf("left")}`} panel=".app > .panel.left" edge={sideOf("left") === "left" ? "right" : "left"} side="right" set={panelW.set} label={tr("panel.resize")} />
           ) : (
-            (ws.showRight || trayLeft) && <PanelSplitter key="r" panel=".app > .panel.right" edge="left" side="right" set={panelW.set} label={tr("panel.resize")} />
+            rightShown && !rightFloat && <PanelSplitter key={`r${sideOf("right")}`} panel=".app > .panel.right" edge={sideOf("right") === "left" ? "right" : "left"} side="right" set={panelW.set} label={tr("panel.resize")} />
           )}
         </>
       )}

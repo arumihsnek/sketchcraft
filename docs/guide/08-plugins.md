@@ -277,6 +277,7 @@ Two things can come in, and you decide both:
 
 ## Write your own
 
-A plugin is a little JavaScript. See [Writing a plugin](../PLUGINS.md).
+A plugin is a little JavaScript. See [Writing a plugin](../PLUGINS.md), or
+[write one in 10 minutes and publish it](../PUBLISH-A-PLUGIN.md) so others find it under **Browse**.
 
 Next: [Keyboard shortcuts](09-shortcuts.md)

@@ -187,6 +187,11 @@ pub fn manifest_of(id: &str) -> Option<Value> {
     std::fs::read_to_string(dir().join(id).join("plugin.json")).ok().and_then(|t| serde_json::from_str(&t).ok())
 }
 
+/// The ids of the plugins inside the app.
+pub fn builtin_ids() -> impl Iterator<Item = &'static str> {
+    BUILTIN.iter().map(|(id, ..)| *id)
+}
+
 /// The app's own version, for a plugin's "requires".
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 

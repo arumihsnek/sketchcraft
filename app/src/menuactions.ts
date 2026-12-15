@@ -110,6 +110,8 @@ export interface MenuCtx {
   /** Window › Scratchpad (#686): the drawing panel beside the model */
   scratchpad: boolean;
   toggleScratchpad: () => void;
+  /** the tool sets and panels (#627): locked where they are, moved at all, and back to how they come (absent: not movable here) */
+  arrange?: { locked: boolean; moved: boolean; lock: (on: boolean) => void; reset: () => void };
   // panels, layout
   workspaceTo: (id: string) => void;
   showTab: (tab: "outliner" | "library" | "views") => void;
@@ -311,6 +313,8 @@ export function buildMenuActions(c: MenuCtx): Record<string, MenuAction> {
   add("win.views", () => c.showTab("views"), c.leftTabs.includes("views"));
   add("win.info", c.showRightPanel);
   add("win.scratchpad", c.toggleScratchpad, true, c.scratchpad);
+  add("win.lock", () => c.arrange?.lock(!c.arrange.locked), !!c.arrange, !!c.arrange?.locked);
+  add("win.arrange", () => c.arrange?.reset(), !!c.arrange?.moved);
   add("win.graph", c.open.graphEditor);
   add("win.dopesheet", c.open.dopeSheet);
   add("win.display", c.open.displaySettings);
