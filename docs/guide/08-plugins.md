@@ -255,7 +255,10 @@ shelves, houses) run in SketchCraft. Install the `.rbz` (or `.rb`) with
 **Install from file…**; its menu items appear in **File › Plugins**. Input boxes
 become SketchCraft forms, and what the script builds can be undone.
 
-Extensions that need SketchUp's own windows, mouse tools or files won't run
+An extension's own mouse tool works as well: pick its command, follow the hint, and
+press Esc twice to put it down.
+
+Extensions that need windows of their own or files won't run
 yet; they stop with a message saying what's missing.
 [What works](../dev/sketchup-ruby.md).
 

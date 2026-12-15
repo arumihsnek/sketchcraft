@@ -1,4 +1,5 @@
 // The 3D view's shared types: tools, styles, the camera and the operation in progress.
+import type { ToolView } from "../pluginhost";
 import type * as THREE from "three";
 import type { RemoteView } from "./presence";
 import type { FaceInfo, Reply, Scene, Vec3 } from "../engine";
@@ -227,8 +228,12 @@ export interface Props {
     hint: string;
     preview: PreviewLine[];
     anchor: [number, number, number] | null;
-    move: (at: PluginPoint) => void;
-    click: (at: PluginPoint) => void;
+    /** what a SketchUp Ruby tool shows in the Measurements box */
+    measure?: { label: string; value: string } | null;
+    move: (at: PluginPoint, view?: ToolView) => void;
+    click: (at: PluginPoint, view?: ToolView) => void;
+    up?: (at: PluginPoint, view?: ToolView) => void;
+    typed?: (text: string) => void;
   } | null;
 }
 

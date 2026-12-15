@@ -112,6 +112,7 @@ const SUITES = [
   ['android-keyboard', 'tools/ui-tests/android-keyboard.mjs', 300],
   ['plugin-sandbox', 'tools/security-tests/plugin-sandbox.mjs', 240],
   ['ruby', 'tools/ruby-tests/run.mjs', 300],
+  ['ruby-tools', 'tools/ui-tests/ruby-tools.mjs', 300],
   ['visual', 'tools/ui-tests/visual.mjs', 600],
 ];
 const args = process.argv.slice(2);
