@@ -3,6 +3,6 @@ import fs from "node:fs";
 import { expect, it } from "vitest";
 
 it("About has the license the denoiser's network came with", () => {
-  const read = (f: string) => fs.readFileSync(new URL(f, import.meta.url), "utf8");
+  const read = (f: string) => fs.readFileSync(new URL(f, import.meta.url).pathname, "utf8");
   expect(read("../src/licenses/open-image-denoise.txt").endsWith(read("../../core/src/denoise/LICENSE.txt"))).toBe(true);
 });
