@@ -48,6 +48,21 @@ it going wrong:
 
 A pull request that changes behavior and no test will be asked for one.
 
+## The rule: logic goes in Rust
+
+The interface (`app/src`, TypeScript) is the screens. Everything else (geometry, measuring, snapping, units, reading and
+writing files, anything that answers a question about the model) is Rust, so the browser version, Android, plugins and
+agents have it too:
+
+- **Asked for now and then** (a click, a dialog, a menu): an engine command, in `core/`.
+- **Needed at every pointer move** (snapping, a preview that follows the cursor): a function in `viewmath/`. The engine uses
+  it as a crate and the window calls the same code as a small WebAssembly module, through `app/src/viewmath.ts`. After
+  changing it, run `node tools/viewmath/build.mjs` and commit `app/src/viewmath.wasm.ts` with it (CI checks the two agree).
+  It needs `rustup target add wasm32-unknown-unknown` once. Working on the interface alone needs no Rust.
+
+When you move something out of TypeScript, delete the old code in the same pull request. What is still to move is listed in
+[#729](https://github.com/jasonsutter87/sketchcraft/issues/729).
+
 ## Running the tests
 
 You need Rust (the version in `rust-toolchain.toml`) and Node.js 22. The browser suites also need Playwright (see

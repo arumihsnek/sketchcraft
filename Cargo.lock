@@ -3770,11 +3770,19 @@ dependencies = [
  "pdf-writer",
  "serde",
  "serde_json",
+ "sketchcraft-viewmath",
  "skrifa",
  "subsetter",
  "tiny_http",
  "ureq",
  "zip",
+]
+
+[[package]]
+name = "sketchcraft-viewmath"
+version = "0.3.19"
+dependencies = [
+ "glam",
 ]
 
 [[package]]
