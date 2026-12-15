@@ -141,6 +141,7 @@ export default {
   "mouse.invert": "Balik arah zoom",
   "mouse.cursor": "Zoom ke arah kursor",
   "mouse.touch": "Ponsel dan tablet tetap memakai gestur sentuh: satu jari menggambar, dua jari menggerakkan tampilan.",
+  "mouse.touchNav": "Jari hanya menggerakkan tampilan (ketuk untuk menggambar jika nonaktif)",
   "mouse.reset": "Kembali ke bawaan SketchCraft",
   "mouse.close": "Tutup",
   "mouse.hint": "Gulir dua jari untuk orbit. Lebih suka zoom, seperti SketchUp?",

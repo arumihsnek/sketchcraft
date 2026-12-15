@@ -1726,7 +1726,8 @@ export default function Viewport(props: Props) {
       RIGHT: THREE.MOUSE.PAN,
     };
     // pointerDown below applies the device settings and modifiers before OrbitControls reads the button.
-    T.controls.touches = touchMapping(live.current.tool, THREE.TOUCH) as typeof T.controls.touches;
+    const prefs = live.current.mousePrefs ?? defaultPrefs(live.current.wheelMode ?? "auto");
+    T.controls.touches = touchMapping(live.current.tool, THREE.TOUCH, prefs.touchNav) as typeof T.controls.touches;
   }
 
   // ---------------------------------------------------------------- helpers
@@ -6012,7 +6013,8 @@ export default function Viewport(props: Props) {
       if (pointers.tracks(e)) interrupt(e); // a new press after a lost release
       const button = contactButton(e);
       if (e.pointerType === "pen" && button !== 0 && button !== 1 && button !== 2) return e.stopImmediatePropagation();
-      const start = pointers.down(e, st.current.op != null);
+      const prefs = live.current.mousePrefs ?? defaultPrefs(live.current.wheelMode ?? "auto");
+      const start = pointers.down(e, st.current.op != null, prefs.touchNav);
       if (start === "blocked") return e.stopImmediatePropagation();
       if (e.pointerType === "pen") {
         penDown = e;
@@ -6030,7 +6032,7 @@ export default function Viewport(props: Props) {
       if (pointers.ignore(e)) gestureEvents.add(e);
       // Reset all three slots: the same button can mean something else on the next device.
       setOrbitButtons();
-      const drag = pointerDrag(live.current.mousePrefs ?? defaultPrefs(live.current.wheelMode ?? "auto"), e);
+      const drag = pointerDrag(prefs, e);
       if (!drag) return;
       const slot = drag.button === 0 ? "LEFT" : drag.button === 1 ? "MIDDLE" : "RIGHT";
       T.controls.mouseButtons[slot] = drag.action === "rotate" ? THREE.MOUSE.ROTATE : drag.action === "pan" ? THREE.MOUSE.PAN : (null as unknown as THREE.MOUSE);

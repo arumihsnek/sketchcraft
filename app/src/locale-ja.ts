@@ -141,6 +141,7 @@ export default {
   "mouse.invert": "ズームの向きを反転",
   "mouse.cursor": "カーソル位置へズーム",
   "mouse.touch": "スマートフォンとタブレットはタッチ操作のままです: 1 本指で描き、2 本指でビューを動かします。",
+  "mouse.touchNav": "指は表示のみ移動します（オフではタップして描画）",
   "mouse.reset": "SketchCraft 標準に戻す",
   "mouse.close": "閉じる",
   "mouse.hint": "2 本指スクロールは軌道回転です。SketchUp のようにズームにしますか？",

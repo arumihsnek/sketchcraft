@@ -157,6 +157,51 @@ try {
   assert.ok(presses.includes('pen') && presses.includes('touch'));
   assert.deepEqual(errors, []);
   console.log('ok   two pen taps without hover make one face');
+
+  // Default touch still draws. Opt-in finger navigation leaves a placed corner alone while the camera moves.
+  await pageExec(p, { cmd: 'new' });
+  await p.reload();
+  await p.waitForFunction(() => window.__sketchcraftLive?.current.scene && window.__sketchcraftView?.current);
+  await p.keyboard.press('r');
+  await p.waitForFunction(() => window.__sketchcraftLive.current.tool === 'rect');
+  const anchor = async () => p.evaluate(() => Array.from(window.__sketchcraft.current.op?.p0 ?? []));
+  const setTouchNav = async (on) => {
+    await p.getByRole('menuitem', { name: 'View', exact: true }).click();
+    await p.getByRole('menuitem', { name: 'Scroll wheel' }).hover();
+    await p.getByRole('menuitem', { name: 'Customize…' }).click();
+    const dlg = p.getByRole('dialog', { name: 'Mouse & trackpad' });
+    const cb = dlg.getByLabel('Fingers navigate the view only (tap to draw when off)');
+    if ((await cb.isChecked()) !== on) await cb.click();
+    await dlg.getByRole('button', { name: 'Close' }).click();
+  };
+  await touch('touchStart', -100);
+  await touch('touchEnd');
+  await p.waitForFunction(() => window.__sketchcraft.current.op?.t === 'rect');
+  const corner = await anchor();
+  assert.equal(corner.length, 3, 'default one-finger touch places the first corner');
+  assert.equal((await pageScene(p)).faces.length, 0);
+  const beforeNav = await view();
+  await setTouchNav(true);
+  await touch('touchStart', -40);
+  await touch('touchMove', 50);
+  await touch('touchEnd');
+  assert.ok(Math.abs((await view()).angle - beforeNav.angle) > 0.02, 'navigation-only one finger orbits');
+  assert.deepEqual(await anchor(), corner, 'one-finger navigation keeps the rectangle anchor');
+  assert.equal((await pageScene(p)).faces.length, 0);
+  const beforePinch = await view();
+  await touch('touchStart', -60);
+  await touch('touchStart', -60, 60);
+  await touch('touchMove', -110, 110);
+  await touch('touchEnd');
+  assert.ok((await view()).distance < beforePinch.distance * 0.9, 'a pinch still zooms');
+  assert.deepEqual(await anchor(), corner, 'a pinch never commits or clears the anchor');
+  assert.equal((await pageScene(p)).faces.length, 0);
+  await setTouchNav(false);
+  await touch('touchStart', 100);
+  await touch('touchEnd');
+  await p.waitForFunction(() => window.__sketchcraftLive.current.scene.faces.length === 1);
+  assert.equal((await pageScene(p)).faces.length, 1, 'the preserved first corner finishes the rectangle after navigation');
+  console.log('ok   navigation-only fingers preserve the first rectangle corner');
 } finally {
   await b.close();
 }

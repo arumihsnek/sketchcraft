@@ -33,6 +33,8 @@ export interface MousePrefs {
   right: DragAction;
   /** a pen barrel-button drag; a short right click still opens the menu */
   penBarrel: DragAction;
+  /** fingers only move the view; off keeps one-finger tools and two-finger navigation */
+  touchNav: boolean;
   /** 0.25 to 3, 1 is as it was */
   zoomSpeed: number;
   invertZoom: boolean;
@@ -55,6 +57,7 @@ const DEFAULTS: Omit<MousePrefs, "device"> = {
   shiftMiddle: "pan",
   right: "pan",
   penBarrel: "orbit",
+  touchNav: false,
   zoomSpeed: 1,
   invertZoom: false,
   zoomToCursor: true,
@@ -117,6 +120,7 @@ export function cleanPrefs(v: unknown, device: WheelMode = "auto"): MousePrefs {
     shiftMiddle: drag("shiftMiddle"),
     right: drag("right"),
     penBarrel: drag("penBarrel"),
+    touchNav: typeof o.touchNav === "boolean" ? o.touchNav : d.touchNav,
     zoomSpeed: speed,
     invertZoom: typeof o.invertZoom === "boolean" ? o.invertZoom : d.invertZoom,
     zoomToCursor: typeof o.zoomToCursor === "boolean" ? o.zoomToCursor : d.zoomToCursor,

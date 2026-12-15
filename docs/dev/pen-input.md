@@ -13,6 +13,9 @@ changes that boundary, the snap rules in `viewmath` or the model.
   existing click tolerance. A later button change arrives as a move: don't reinterpret a tool press as a new
   camera press. Cancellation or early capture loss ends the drag without sending a click or committing the
   preview. Commands already issued on press aren't rolled back.
+- `touchNav` in `MousePrefs` (off by default) reserves fingers for camera navigation: one finger orbits
+  instead of using the tool, two still pinch, and an anchored tool operation is left alone until all fingers
+  lift. `ViewportPointers` still stops mixed devices reaching OrbitControls.
 - No pressure, tilt, eraser tool or palm detection. A palm arriving first can still start a tool. A driver
   that sends only mouse events can't be distinguished from a mouse.
 
@@ -28,16 +31,16 @@ asks the browser to release real capture. On hardware, use a throwaway document 
    preview, extra face or unwanted menu. Check the next stroke.
 4. Try pen first, then finger first. Lift all contacts between trials. Check single-finger drawing and two-finger
    orbit and pinch. Record the OS, web view and observed pointer type, button and buttons if they differ.
+5. Turn on **Fingers navigate the view only**. Place a Rectangle corner, orbit and pinch, then check the
+   corner is still there and can be finished after turning the option off.
 
 ## Possible follow-ups, one change at a time
 
-1. **Touch navigation:** try an opt-in navigation-only finger mode. Keep today's one-finger tool by default;
-   verify a pinch never commits a pending shape and navigation preserves a previously placed first corner.
-2. **Palm rejection:** measure contact order and hover on real devices first. Compare against navigation-only
+1. **Palm rejection:** measure contact order and hover on real devices first. Compare against navigation-only
    mode; test intentional finger input immediately after pen use. Don't assume a contact-size threshold.
-3. **Numeric input:** open the existing Value box from touch, with Enter and Cancel. Test units, decimal input,
+2. **Numeric input:** open the existing Value box from touch, with Enter and Cancel. Test units, decimal input,
    rectangle pairs and copy counts through the existing parser, without a second grammar.
-4. **Virtual modifiers:** try a visible, one-shot Shift or copy modifier and axis locks. Clear on use, cancel,
+3. **Virtual modifiers:** try a visible, one-shot Shift or copy modifier and axis locks. Clear on use, cancel,
    tool change and focus loss; verify keyboard shortcuts still work.
-5. **Radial menu:** only after testing button conflicts, offer a small optional set of existing commands.
+4. **Radial menu:** only after testing button conflicts, offer a small optional set of existing commands.
    Keep right click and camera drag available; dismissing the menu must never issue a tool click.

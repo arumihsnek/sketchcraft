@@ -230,3 +230,16 @@ describe("pen barrel buttons", () => {
     expect(presetOf(p)).toBeNull();
   });
 });
+
+describe("touch navigation preference", () => {
+  it("defaults to tools and preserves an opt-in flag across old and invalid values", () => {
+    const p = defaultPrefs();
+    expect(p.touchNav).toBe(false);
+    expect(cleanPrefs({ penBarrel: "pan" }).touchNav).toBe(false);
+    expect(cleanPrefs({ touchNav: "yes" }).touchNav).toBe(false);
+    expect(cleanPrefs({ touchNav: true }).touchNav).toBe(true);
+    const s = store();
+    savePrefs({ ...p, touchNav: true }, s.write);
+    expect(loadPrefs(s.read).touchNav).toBe(true);
+  });
+});

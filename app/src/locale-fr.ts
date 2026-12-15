@@ -141,6 +141,7 @@ export default {
   "mouse.invert": "Inverser le sens du zoom",
   "mouse.cursor": "Zoomer vers le curseur",
   "mouse.touch": "Les téléphones et tablettes gardent leurs gestes tactiles : un doigt dessine, deux doigts déplacent la vue.",
+  "mouse.touchNav": "Les doigts déplacent uniquement la vue (touchez pour dessiner si désactivé)",
   "mouse.reset": "Revenir au réglage SketchCraft",
   "mouse.close": "Fermer",
   "mouse.hint": "Le défilement à deux doigts fait pivoter. Vous préférez zoomer, comme dans SketchUp ?",

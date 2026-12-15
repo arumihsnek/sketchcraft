@@ -141,6 +141,7 @@ export default {
   "mouse.invert": "Yakınlaştırma yönünü ters çevir",
   "mouse.cursor": "İmlece doğru yakınlaştır",
   "mouse.touch": "Telefon ve tabletler dokunma hareketlerini korur: bir parmak çizer, iki parmak görünümü hareket ettirir.",
+  "mouse.touchNav": "Parmaklar yalnızca görünümü hareket ettirir (kapalıyken çizmek için dokunun)",
   "mouse.reset": "SketchCraft'ın kendi ayarına dön",
   "mouse.close": "Kapat",
   "mouse.hint": "İki parmakla kaydırma yörüngede döndürür. SketchUp gibi yakınlaştırma mı istersiniz?",

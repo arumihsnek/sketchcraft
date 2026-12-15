@@ -141,6 +141,7 @@ export default {
   "mouse.invert": "Zoomrichting omkeren",
   "mouse.cursor": "Naar de cursor zoomen",
   "mouse.touch": "Telefoons en tablets behouden hun aanraakgebaren: één vinger tekent, twee vingers verplaatsen de weergave.",
+  "mouse.touchNav": "Vingers bewegen alleen de weergave (tik om te tekenen als uit)",
   "mouse.reset": "Terug naar de standaard van SketchCraft",
   "mouse.close": "Sluiten",
   "mouse.hint": "Scrollen met twee vingers draait. Liever zoomen, zoals in SketchUp?",

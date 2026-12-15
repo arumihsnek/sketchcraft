@@ -141,6 +141,7 @@ export default {
   "mouse.invert": "Inverter a direção do zoom",
   "mouse.cursor": "Zoom em direção ao cursor",
   "mouse.touch": "Celulares e tablets mantêm os gestos de toque: um dedo desenha, dois dedos movem a vista.",
+  "mouse.touchNav": "Os dedos apenas movem a vista (toque para desenhar quando desligado)",
   "mouse.reset": "Voltar ao do SketchCraft",
   "mouse.close": "Fechar",
   "mouse.hint": "Rolar com dois dedos orbita. Prefere zoom, como no SketchUp?",

@@ -101,6 +101,10 @@ Lift the pen before using two fingers to orbit or pinch to zoom. The first conta
 lifts. Pressing the side button during a tip stroke interrupts the drag rather than switching tools; it
 doesn't undo a click already made.
 
+On a touch screen one finger draws and two fingers move the view. Turn on **Fingers navigate the view only**
+in **Mouse & trackpad…** to reserve fingers for the camera: one finger orbits, two pinch, and a placed first
+corner stays put while you look around.
+
 **A 3D mouse (3Dconnexion SpaceMouse)** orbits, pans and zooms too, in the desktop app on macOS, Windows and Linux.
 Push or lift the cap to pan, push it away or pull it back to zoom, tilt it forward and back to orbit up and down, and
 twist it to turn the model around. The left button fits everything in view; the right button goes to the iso view.

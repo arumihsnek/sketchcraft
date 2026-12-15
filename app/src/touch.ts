@@ -13,15 +13,18 @@ export class ViewportPointers {
   private gesture = false;
   /** was a tool operation already under way when the first finger landed? (then a gesture leaves it alone) */
   private opBefore = false;
+  /** fingers are navigating only, so even the first touch leaves an anchored tool alone */
+  private navigation = false;
 
-  down(e: Pointer, opInProgress: boolean): "blocked" | "gesture-start" | null {
+  down(e: Pointer, opInProgress: boolean, navigate = false): "blocked" | "gesture-start" | null {
     if (this.active.size && !(this.touching() && e.pointerType === "touch")) return "blocked";
     if (!this.active.size) {
       this.type = e.pointerType;
       this.opBefore = opInProgress;
+      this.navigation = navigate && e.pointerType === "touch";
     }
     this.active.add(e.pointerId);
-    if (this.active.size >= 2 && !this.gesture) {
+    if (!this.gesture && (this.navigation || this.active.size >= 2)) {
       this.gesture = true;
       return "gesture-start";
     }
@@ -45,7 +48,10 @@ export class ViewportPointers {
   up(e: Pointer): boolean {
     if (!this.tracks(e)) return false;
     this.active.delete(e.pointerId);
-    if (!this.active.size) this.gesture = false;
+    if (!this.active.size) {
+      this.gesture = false;
+      this.navigation = false;
+    }
     return true;
   }
 
@@ -58,16 +64,16 @@ export class ViewportPointers {
     return e.pointerType === "touch" && this.gesture;
   }
 
-  /** On gesture start: cancel what the first finger started, but not an operation that was already going. */
+  /** On gesture start: cancel what the first finger started, but not an operation that was already going or navigation-only fingers. */
   cancelsOperation(): boolean {
-    return !this.opBefore;
+    return !this.opBefore && !this.navigation;
   }
 }
 
 /** OrbitControls' touch mapping for a tool: one finger orbits or pans only with those tools, two always orbit and zoom. */
-export function touchMapping(tool: string, TOUCH: { ROTATE: number; PAN: number; DOLLY_ROTATE: number }) {
+export function touchMapping(tool: string, TOUCH: { ROTATE: number; PAN: number; DOLLY_ROTATE: number }, navigation = false) {
   return {
-    ONE: tool === "orbit" ? TOUCH.ROTATE : tool === "pan" ? TOUCH.PAN : (null as unknown as number),
+    ONE: navigation || tool === "orbit" ? TOUCH.ROTATE : tool === "pan" ? TOUCH.PAN : (null as unknown as number),
     TWO: TOUCH.DOLLY_ROTATE,
   };
 }

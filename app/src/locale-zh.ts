@@ -141,6 +141,7 @@ export default {
   "mouse.invert": "反转缩放方向",
   "mouse.cursor": "朝光标处缩放",
   "mouse.touch": "手机和平板保留触摸手势：单指绘制，双指移动视图。",
+  "mouse.touchNav": "手指仅移动视图（关闭时点击绘制）",
   "mouse.reset": "恢复 SketchCraft 默认",
   "mouse.close": "关闭",
   "mouse.hint": "两指滚动会环绕视图。想像 SketchUp 一样缩放吗？",

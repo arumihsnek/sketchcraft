@@ -141,6 +141,7 @@ export default {
   "mouse.invert": "Odwróć kierunek przybliżania",
   "mouse.cursor": "Przybliżaj w stronę kursora",
   "mouse.touch": "Telefony i tablety zachowują gesty dotykowe: jeden palec rysuje, dwa palce przesuwają widok.",
+  "mouse.touchNav": "Palce przesuwają tylko widok (dotknij, aby rysować, gdy wyłączone)",
   "mouse.reset": "Wróć do ustawień SketchCraft",
   "mouse.close": "Zamknij",
   "mouse.hint": "Przewijanie dwoma palcami obraca widok. Wolisz przybliżanie jak w SketchUp?",

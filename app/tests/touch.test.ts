@@ -33,6 +33,23 @@ it("keeps an operation that was already under way when the gesture began", () =>
   expect(g.cancelsOperation()).toBe(false);
 });
 
+it("lets navigation-only fingers move the view without cancelling an anchored tool or starting one", () => {
+  const g = new ViewportPointers();
+  expect(g.down(touch(1), true, true)).toBe("gesture-start");
+  expect(g.ignore(touch(1))).toBe(true);
+  expect(g.cancelsOperation()).toBe(false);
+  expect(g.down(touch(2), true, true)).toBe(null);
+  g.up(touch(2));
+  expect(g.ignore(touch(1))).toBe(true);
+  g.up(touch(1));
+  expect(g.down(touch(3), false)).toBe(null);
+  expect(g.ignore(touch(3))).toBe(false);
+  g.up(touch(3));
+  // A pen is never treated as navigation-only touch.
+  expect(g.down(pen, false, true)).toBe(null);
+  expect(g.ignore(pen)).toBe(false);
+});
+
 const pen = { pointerId: 7, pointerType: "pen" };
 const mouse = { pointerId: 1, pointerType: "mouse" };
 
@@ -67,10 +84,11 @@ it("ignores a pen through the last finger of a pinch", () => {
   expect(g.ignore(pen)).toBe(false);
 });
 
-it("orbits and zooms with two fingers; one finger moves the camera only with Orbit or Pan", () => {
+it("orbits and zooms with two fingers; one finger moves the camera only with Orbit, Pan or navigation-only touch", () => {
   expect(touchMapping("line", TOUCH)).toEqual({ ONE: null, TWO: TOUCH.DOLLY_ROTATE });
   expect(touchMapping("orbit", TOUCH).ONE).toBe(TOUCH.ROTATE);
   expect(touchMapping("pan", TOUCH).ONE).toBe(TOUCH.PAN);
+  expect(touchMapping("line", TOUCH, true)).toEqual({ ONE: TOUCH.ROTATE, TWO: TOUCH.DOLLY_ROTATE });
 });
 
 it("refreshes the snapped position on a pen tip contact even without prior hover", () => {

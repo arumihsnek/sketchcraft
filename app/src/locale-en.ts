@@ -140,6 +140,7 @@ export default {
   "mouse.invert": "Invert zoom direction",
   "mouse.cursor": "Zoom toward the cursor",
   "mouse.touch": "Phones and tablets keep their touch gestures: one finger draws, two fingers move the view.",
+  "mouse.touchNav": "Fingers navigate the view only (tap to draw when off)",
   "mouse.reset": "Back to SketchCraft's own",
   "mouse.close": "Close",
   "mouse.hint": "Two-finger scroll orbits. Prefer zoom, like SketchUp?",
