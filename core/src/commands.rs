@@ -48,6 +48,7 @@ mod texpaint;
 mod uv;
 mod vertex_paint;
 mod rendering;
+mod scanning;
 mod sections;
 mod session;
 mod shape;
@@ -127,6 +128,10 @@ impl Command {
                 | Command::RenderBlender { .. }
                 | Command::BlenderStatus { .. }
                 | Command::BlenderStop
+                | Command::PhotoScanInfo { .. }
+                | Command::PhotoScan { .. }
+                | Command::PhotoScanStatus
+                | Command::PhotoScanStop
                 | Command::SaveImage { .. }
                 | Command::Sun { .. }
                 | Command::Library { .. }
@@ -275,6 +280,8 @@ pub struct Engine {
     pt: Option<crate::pt::Progress>,
     /// a Blender render in progress or just finished (`render_blender`)
     blender_job: Option<crate::blender::Job>,
+    /// photos being made into a scan, or the scan they became (`photo_scan`)
+    scan_job: Option<crate::photoscan::Job>,
     /// the video render in progress or just finished (`anim_render`)
     video_job: Option<crate::animrender::VideoJob>,
     /// memory undo history may use (estimated bytes); 0: the default
@@ -1129,7 +1136,7 @@ impl Engine {
         // else (repeat commands such as `array`, and anything an agent or a plugin runs) is held to MAX_GROWTH
         let grow_cap = if self.untrusted {
             crate::model::MAX_GROWTH
-        } else if matches!(cmd, Command::ImportObj { .. } | Command::ImportSkp { .. } | Command::ImportSketchcraft { .. } | Command::ImportDxf { .. } | Command::ImportDwg { .. } | Command::ImportFbx { .. } | Command::ImportIfc { .. } | Command::ImportCloud { .. } | Command::TerrainGrid { .. } | Command::TerrainFromContours { .. } | Command::Open { .. }) {
+        } else if matches!(cmd, Command::ImportObj { .. } | Command::ImportSkp { .. } | Command::ImportSketchcraft { .. } | Command::ImportDxf { .. } | Command::ImportDwg { .. } | Command::ImportFbx { .. } | Command::ImportIfc { .. } | Command::ImportCloud { .. } | Command::ImportScan { .. } | Command::TerrainGrid { .. } | Command::TerrainFromContours { .. } | Command::Open { .. }) {
             crate::model::MAX_ENTITIES
         } else {
             crate::model::MAX_GROWTH
@@ -1453,6 +1460,7 @@ impl Engine {
                 Command::Sun { .. } | Command::AddLocation { .. } | Command::MapTile { .. } | Command::Thumbnail { .. } |
                 Command::SaveImage { .. } | Command::AnimRender { .. } | Command::AnimRenderStatus { .. } | Command::AnimRenderStop | Command::AnimRenderFrames { .. }
             ) => self.run_rendering(c),
+            c @ (Command::ImportScan { .. } | Command::PhotoScanInfo { .. } | Command::PhotoScan { .. } | Command::PhotoScanStatus | Command::PhotoScanStop) => self.run_scanning(c),
             c @ (
                 Command::Section { .. } | Command::SectionPlane { .. } | Command::SectionEdit { .. } |
                 Command::SectionOff { .. }

@@ -174,5 +174,13 @@
     "gif": "learn/measure-from-photo.gif",
     "frames": 31,
     "captured": "2026-12-15"
+  },
+  "photo-scan": {
+    "title": "Photo scan",
+    "about": "Photos taken all round a piece of furniture become a model with flat faces, at its real size. It all happens on your computer.",
+    "topic": "Photos",
+    "gif": "learn/photo-scan.gif",
+    "frames": 22,
+    "captured": "2026-12-15"
   }
 }

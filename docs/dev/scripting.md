@@ -52,7 +52,7 @@ townhouse, a row of houses, a retail center and the asset lineup.
 | Visibility | `hide`, `unhide`, `tag`, `tag_visible`, `tag_color`, `rename_tag`, `soften`, `weld`, `explode_curve` |
 | Notes and views | `dimension`, `dimension_edit`, `text`, `guide`, `clear_guides`, `save_view`, `show_view`, `delete_view`, `section`, `section_plane`, `section_off`, `set_axes`, `align_axes` |
 | Terrain and site | `terrain_from_contours`, `terrain_grid`, `smoove`, `stamp`, `drape`, `flip_edge`, `add_location`, `environment`, `sun` |
-| Photos and scans | `match_photo`, `photo_solve`, `project_photo`, `import_cloud`, `cloud`, `cloud_data` |
+| Photos and scans | `match_photo`, `photo_solve`, `project_photo`, `import_cloud`, `cloud`, `cloud_data`, `photo_scan`, `photo_scan_status`, `photo_scan_stop`, `photo_scan_info`, `import_scan` |
 | Inspect | `info`, `faces`, `pick`, `parts`, `parts_layout`, `quantities` (area, edge length and the volume of solids per group, component and loose geometry), `plugin_data` (a small text a plugin keeps in the model), `volume`, `report`, `classify`, `units`, `check` |
 | Pictures and video | `render`, `photoreal`, `animate`, `timeline`, `timeline_frames`, `export_sheets` (a PDF of the saved sheets), `blueprint` |
 | Animation | `anim_key` (keys groups and components; `camera: true` keys the camera at an `eye`, `target` and `fov`, or at a saved `view`), `anim_clear`, `anim_range`, `anim_show`, `anim_info`, `anim_eval`, `anim_curve`, `anim_export` and `anim_render` (seen through the keyed camera; `fixed_camera: true` stays with one) |

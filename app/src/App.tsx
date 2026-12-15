@@ -122,6 +122,7 @@ import { ImportReportDialog } from "./importreportdialog";
 import type { NamedReport } from "./importreport";
 import { ErrorBoundary } from "./boundary";
 import { PhotoModeler } from "./photomodel";
+import { PhotoScan } from "./photoscan";
 import { RefImageDialog } from "./refimage";
 import { FlipbookBar, FlipbookExportDialog } from "./flipbookbar";
 import { WebExportDialog } from "./webexportdialog";
@@ -308,6 +309,7 @@ function ModelingApp() {
   };
   const [showSkins, setShowSkins] = useState(false);
   const [showPhotoModel, setShowPhotoModel] = useState(false);
+  const [showScan, setShowScan] = useState(false);
   const [showRef, setShowRef] = useState(false);
   const [showFlipExport, setShowFlipExport] = useState(false);
   const [showWebExport, setShowWebExport] = useState(false);
@@ -1810,7 +1812,7 @@ function ModelingApp() {
     />
   );
   const outlinerEl = scene && <Outliner scene={scene} sel={sel} setSel={setSel} run={run} byTag={!!styles.byTag} setByTag={setByTag} />;
-  const viewsEl = scene && <Views scene={scene} run={run} camera={() => ({ ...api.current!.camera(), ...sceneProps() })} goTo={(c) => showView(c as Parameters<typeof showView>[0])} onMatchPhoto={startMatch} onPhotoModel={() => setShowPhotoModel(true)} onRefImage={() => setShowRef(true)} selected={selIds(sel)} />;
+  const viewsEl = scene && <Views scene={scene} run={run} camera={() => ({ ...api.current!.camera(), ...sceneProps() })} goTo={(c) => showView(c as Parameters<typeof showView>[0])} onMatchPhoto={startMatch} onPhotoModel={() => setShowPhotoModel(true)} onPhotoScan={() => setShowScan(true)} onRefImage={() => setShowRef(true)} selected={selIds(sel)} />;
   // the Classic tray: the same panels, stacked and collapsible (tray.ts has the order)
   const trayOn = trayShown(layout, tray);
   // Previz hosts Live render's controls in its own panel: while that panel is on screen there is no floating one
@@ -2428,6 +2430,7 @@ function ModelingApp() {
           </>
         )}
         {inLayout && <LayoutStage L={L} />}
+        {showScan && scene && <PhotoScan units={scene.units || "m"} run={run} onPlaced={() => setTimeout(() => api.current?.fit(), 150)} onClose={() => setShowScan(false)} />}
         {matching && <MatchPhoto units={scene?.units || "m"} src={matching.src} width={matching.width} height={matching.height} defaultName={tr("app.photoDefault").replace("{n}", () => String(String((scene?.views.filter((v) => v.photo).length ?? 0) + 1)))} onDone={finishMatch} onCancel={() => setMatching(null)} />}
 
         {!inLayout && (
