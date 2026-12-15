@@ -2971,6 +2971,7 @@ export default {
   "matchphoto.distance": "Kamera ke titik (m)",
   "matchphoto.distanceTip": "Menentukan skala: seberapa jauh kamera dari titik kuning",
   "snap.endpoint": "Titik ujung",
+  "snap.intersection": "Perpotongan",
   "snap.midpoint": "Titik tengah",
   "snap.center": "Pusat",
   "snap.origin": "Titik asal",

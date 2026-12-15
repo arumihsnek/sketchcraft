@@ -2971,6 +2971,7 @@ export default {
   "matchphoto.distance": "相机到黄点 (m)",
   "matchphoto.distanceTip": "设置比例：拍摄时相机与黄点的距离",
   "snap.endpoint": "端点",
+  "snap.intersection": "交点",
   "snap.midpoint": "中点",
   "snap.center": "圆心",
   "snap.origin": "原点",

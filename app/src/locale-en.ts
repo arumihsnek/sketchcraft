@@ -2970,6 +2970,7 @@ export default {
   "matchphoto.distance": "Camera to dot (m)",
   "matchphoto.distanceTip": "Sets the scale: how far the camera was from the yellow dot",
   "snap.endpoint": "Endpoint",
+  "snap.intersection": "Intersection",
   "snap.midpoint": "Midpoint",
   "snap.center": "Center",
   "snap.origin": "Origin",

@@ -17,6 +17,7 @@ function stub(over: Partial<MenuCtx> = {}): { ctx: MenuCtx; calls: string[] } {
   const group = (name: string) => rec(name) as never;
   const ctx = {
     dimensionPicked: false,
+    guidePicked: false,
     selection: { total: 2, faces: 1, edges: 0, groups: 1, instances: 1 },
     canPaste: true,
     editing: true,
@@ -165,6 +166,12 @@ describe("what is available", () => {
     const a = buildMenuActions(ctx);
     for (const id of ["edit.cut", "edit.copy", "edit.delete", "edit.hide", "edit.group", "edit.makecomponent", "edit.explode", "edit.paste", "edit.pasteinplace", "edit.selectnone"]) expect(a[id].enabled, id).toBe(false);
     for (const id of ["edit.undo", "edit.selectall", "edit.unhide", "file.new"]) expect(a[id].enabled, id).toBe(true);
+  });
+
+  it("turns Delete on for a picked guide line even with nothing selected (#732)", () => {
+    const none = { total: 0, faces: 0, edges: 0, groups: 0, instances: 0 };
+    expect(buildMenuActions(stub({ selection: none, guidePicked: true }).ctx)["edit.delete"].enabled).toBe(true);
+    expect(buildMenuActions(stub({ selection: none, guidePicked: true }).ctx)["edit.cut"].enabled).toBe(false);
   });
 
   it("turns on Grow and Shrink selection only with faces or edges picked", () => {

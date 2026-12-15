@@ -26,6 +26,8 @@ export interface MenuCtx {
   // the state the menus look at
   /** a dimension is picked (Delete removes it) */
   dimensionPicked: boolean;
+  /** a guide line is picked (Delete removes just it) */
+  guidePicked: boolean;
   selection: { total: number; faces: number; edges: number; groups: number; instances: number };
   canPaste: boolean;
   /** inside a group or component that is open for editing */
@@ -195,7 +197,7 @@ export function buildMenuActions(c: MenuCtx): Record<string, MenuAction> {
   add("edit.copy", c.edit.copy, model && has);
   add("edit.paste", () => c.edit.paste(false), model && c.canPaste);
   add("edit.pasteinplace", () => c.edit.paste(true), model && c.canPaste);
-  add("edit.delete", c.edit.delete, model && (has || c.dimensionPicked));
+  add("edit.delete", c.edit.delete, model && (has || c.dimensionPicked || c.guidePicked));
   add("edit.selectall", c.edit.selectAll, model);
   add("edit.selectnone", c.edit.selectNone, model && has);
   add("edit.growsel", () => c.edit.grow(false), model && (sel.faces > 0 || sel.edges > 0));

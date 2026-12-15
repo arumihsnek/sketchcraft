@@ -2971,6 +2971,7 @@ export default {
   "matchphoto.distance": "Cámara al punto (m)",
   "matchphoto.distanceTip": "Define la escala: a qué distancia estaba la cámara del punto amarillo",
   "snap.endpoint": "Punto final",
+  "snap.intersection": "Intersección",
   "snap.midpoint": "Punto medio",
   "snap.center": "Centro",
   "snap.origin": "Origen",

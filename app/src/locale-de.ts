@@ -2971,6 +2971,7 @@ export default {
   "matchphoto.distance": "Kamera zum Punkt (m)",
   "matchphoto.distanceTip": "Legt den Maßstab fest: wie weit die Kamera vom gelben Punkt entfernt war",
   "snap.endpoint": "Endpunkt",
+  "snap.intersection": "Schnittpunkt",
   "snap.midpoint": "Mitte",
   "snap.center": "Zentrum",
   "snap.origin": "Ursprung",

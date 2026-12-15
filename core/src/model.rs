@@ -2446,6 +2446,10 @@ impl Model {
                 self.annotations.remove(i);
             } else if self.instances.remove(id).is_some() {
                 // component placement removed; its definition stays in the library
+            } else if let Some(i) = self.guides.iter().position(|g| g.id == *id) {
+                // one construction guide (#732); the others stay
+                self.guides.remove(i);
+                self.photo_guides.retain(|p| p != id);
             } else if self.groups.contains_key(id) {
                 gone_groups.push(*id);
             } else {

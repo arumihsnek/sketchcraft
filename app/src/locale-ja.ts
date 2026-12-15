@@ -2971,6 +2971,7 @@ export default {
   "matchphoto.distance": "カメラから点まで (m)",
   "matchphoto.distanceTip": "縮尺を決めます: 撮影時のカメラから黄色い点までの距離",
   "snap.endpoint": "端点",
+  "snap.intersection": "交点",
   "snap.midpoint": "中点",
   "snap.center": "中心",
   "snap.origin": "原点",

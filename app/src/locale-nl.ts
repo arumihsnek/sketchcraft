@@ -2971,6 +2971,7 @@ export default {
   "matchphoto.distance": "Camera tot stip (m)",
   "matchphoto.distanceTip": "Bepaalt de schaal: hoe ver de camera van de gele stip stond",
   "snap.endpoint": "Eindpunt",
+  "snap.intersection": "Snijpunt",
   "snap.midpoint": "Middelpunt",
   "snap.center": "Centrum",
   "snap.origin": "Oorsprong",

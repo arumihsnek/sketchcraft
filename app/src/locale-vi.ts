@@ -2971,6 +2971,7 @@ export default {
   "matchphoto.distance": "Camera tới chấm (m)",
   "matchphoto.distanceTip": "Đặt tỷ lệ: camera cách chấm vàng bao xa",
   "snap.endpoint": "Đầu mút",
+  "snap.intersection": "Giao điểm",
   "snap.midpoint": "Điểm giữa",
   "snap.center": "Tâm",
   "snap.origin": "Gốc",
