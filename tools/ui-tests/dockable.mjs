@@ -73,6 +73,9 @@ await p.reload();
 await p.waitForSelector('.toolbar');
 await wait(700);
 const bar0 = await box(p, '.toolbar');
+// a bar with no room for every tool folds the last ones into "+6 more"; room that comes free is theirs first
+const folded = async () => Number((await p.locator('.toolbar').first().textContent()).match(/\+(\d+)/)?.[1] ?? 0);
+const folded0 = await folded();
 const stage0 = await box(p, '.stage');
 check((await p.locator('.app.arranged').count()) === 0 && (await p.locator('.tool-dock, .tool-set').count()) === 0, 'untouched, the layout is as it always was');
 
@@ -85,7 +88,10 @@ await drag(p, 'move', [520, 300], async () => {
 check(zones === 4, 'while dragging, the four edges light up', String(zones));
 check((await p.locator('.tool-set.float[data-set="move"] .tool').count()) === 3, 'the Move set floats with its three tools');
 check((await p.locator('.toolbar .tool[aria-label^="Move"]').count()) === 0, 'and is off the bar');
-check((await box(p, '.toolbar')).width < bar0.width, 'which is shorter for it');
+{
+  const [w, n] = [(await box(p, '.toolbar')).width, await folded()];
+  check(w < bar0.width || n < folded0, 'which is shorter for it, or shows tools that had no room', `${bar0.width} to ${w}, ${folded0} to ${n} folded`);
+}
 await p.locator('.tool-set.float .tool').nth(1).click();
 check((await p.locator('.tool-set.float .tool').nth(1).getAttribute('class')).includes('on'), 'its tools work: Rotate is picked');
 

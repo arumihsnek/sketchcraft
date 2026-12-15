@@ -138,9 +138,9 @@ check(dist(iso1.view) < dist(iso0.view) * 0.95, 'the wheel zoomed it in');
 
 // the Inspector
 await p.waitForSelector('.view-moves');
-check((await p.locator('.layout-inspector').textContent()).includes('Custom view'), 'the Inspector calls it a custom view');
+check(await until(async () => (await p.locator('.layout-inspector').textContent()).includes('Custom view')), 'the Inspector calls it a custom view');
 const reset = p.locator('.view-moves').getByRole('button', { name: 'Reset to 3D view' });
-check((await reset.count()) === 1, 'with a button to reset it');
+check(await until(async () => (await reset.count()) === 1), 'with a button to reset it');
 await reset.click();
 check(await until(async () => json((await vp(iso)).view) === json(iso0.view)), 'which brings the first view back');
 check((await reset.count()) === 0 || (await until(async () => (await reset.count()) === 0)), 'and goes away');

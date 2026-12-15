@@ -10,7 +10,11 @@ export function useHeaderFit(header: RefObject<HTMLElement | null>, key: unknown
     const tabs = el?.querySelector(".ws-switch");
     if (!el || !menus || !tabs) return;
     // (hidden tabs keep their place, so this doesn't flip back and forth)
-    const look = () => el.toggleAttribute("data-crowded", menus.getBoundingClientRect().right > tabs.getBoundingClientRect().left);
+    const look = () => {
+      const [m, t] = [menus.getBoundingClientRect(), tabs.getBoundingClientRect()];
+      // on an upright phone the tabs have a row of their own, which the menus can't reach
+      el.toggleAttribute("data-crowded", m.right > t.left && m.bottom > t.top && t.bottom > m.top);
+    };
     const watch = new ResizeObserver(look);
     for (const x of [el, menus, tabs]) watch.observe(x);
     look();

@@ -113,10 +113,12 @@ await story('Live render shows the HDRI behind and on the model', async () => {
     return { env: !!w.environment, bg: !!w.background };
   });
   check(lit.env && lit.bg, `the view is lit by the picture and shows it behind (${JSON.stringify(lit)})`);
-  await X({ cmd: 'hdri', clear: true });
-  await wait(2500);
-  const off = await p.evaluate(() => !!window.__sketchcraftView.current.world.background);
-  check(!off, 'taking the HDRI off puts the plain sky back');
+  // taken off as a person does, so the window hears of it
+  await p.locator('.previz-render button', { hasText: 'Render…' }).first().click();
+  await p.locator('.render-dlg button', { hasText: 'More settings' }).click();
+  await p.locator('[data-testid="render-hdri-remove"]').click();
+  const off = await p.waitForFunction(() => !window.__sketchcraftView.current.world.background, null, { timeout: 20000 }).then(() => true, () => false);
+  check(off, 'taking the HDRI off puts the plain sky back');
   await shot('6-live-plain');
 });
 
