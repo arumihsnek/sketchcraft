@@ -11,7 +11,7 @@ and over MCP.
 - Multithreaded tiles; progressive (samples accumulate)
 
 ## R2: clean images fast (done)
-- Albedo + normal buffers; an edge-aware à-trous denoiser guided by them
+- Albedo + normal buffers; a learned denoiser guided by them: the small U-Net of Intel Open Image Denoise (Apache 2.0 weights), run by `core/src/denoise/`
 - Filmic (ACES) tone mapping, exposure
 
 ## R3: in the app (render window done; progressive + batch next)

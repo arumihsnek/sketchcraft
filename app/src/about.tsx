@@ -1,6 +1,7 @@
 // Help > About SketchCraft: the name, the promise, the links, and a thank-you to the people who wrote the code.
 // The thank-you list is not kept by hand: it is read from git history when the app is built (app/contributors.mjs).
 // the app icon itself (256 px), so About shows exactly what is in the Dock / taskbar
+import oidnLicense from "./licenses/open-image-denoise.txt?raw";
 import appIcon from "../src-tauri/icons/128x128@2x.png";
 import { openLink, LINKS, type LinkName } from "./links";
 import { useLocale } from "./locale";
@@ -54,6 +55,11 @@ export function AboutDialog({ onClose }: { onClose: () => void }) {
           </ul>
         </section>
       )}
+      {/* names and the license's own words, so there is nothing to translate */}
+      <details className="about-notice">
+        <summary>Intel Open Image Denoise · Apache License 2.0</summary>
+        <pre tabIndex={0}>{oidnLicense}</pre>
+      </details>
       <div className="about-foot">
         <button className="btn small primary" onClick={onClose}>
           {t("about.close")}
