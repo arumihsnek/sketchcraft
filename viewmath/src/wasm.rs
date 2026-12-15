@@ -6,7 +6,7 @@ use crate::marquee::{Mark, Marquee};
 use crate::smooth;
 use crate::snap::{self, Ask, Edge, Guide, Hit, Plane, Ray, Recent, Scene, View};
 use crate::units::{self, Unit};
-use crate::{curve, opening, paper, turn};
+use crate::{curve, opening, paper, photo, turn};
 use core::ptr::{addr_of, addr_of_mut};
 use glam::{DMat4, DVec2, DVec3};
 
@@ -582,4 +582,43 @@ pub unsafe extern "C" fn turn_keyed(pose: *mut turn::Pose, given: *const [DVec3;
         _ => turn::Edit::Stretch(a, b),
     };
     *pose = turn::keyed(&*pose, pivot, edit);
+}
+
+fn face(n: f64) -> photo::Face {
+    match n as i32 {
+        0 => photo::Face::Front,
+        1 => photo::Face::Side,
+        _ => photo::Face::Flat,
+    }
+}
+
+/// Match Photo and the sizes in it. `given`: the photo's width and height, the two red lines, the two green, the two blue (all 0:
+/// none), the origin, the distance to use without a known size, and the known size: its line, face (0 front, 1 side, 2 flat) and length (0: none).
+/// `lines`: `n` lines to measure, five numbers each (the line and its face), whose lengths go to `lengths` (0: not on the
+/// face). `out` gets the distance. 0, or why not: 1 parallel, 2 no perspective, 3 the known size is off its face.
+///
+/// # Safety
+/// `given` holds 35 numbers, `lines` five times `n`, and `lengths` has room for `n`.
+#[no_mangle]
+pub unsafe extern "C" fn photo_sizes(given: *const [f64; 35], lines: *const [f64; 5], n: usize, lengths: *mut f64, out: *mut f64) -> u32 {
+    let &[w, h, r0, r1, r2, r3, r4, r5, r6, r7, g0, g1, g2, g3, g4, g5, g6, g7, b0, b1, b2, b3, b4, b5, b6, b7, ox, oy, distance, k0, k1, k2, k3, kf, known] = &*given;
+    let blue = Some([[b0, b1, b2, b3], [b4, b5, b6, b7]]).filter(|b| b.iter().flatten().any(|n| *n != 0.0));
+    let found = photo::solve(w, h, [[r0, r1, r2, r3], [r4, r5, r6, r7]], [[g0, g1, g2, g3], [g4, g5, g6, g7]], blue, [ox, oy]).and_then(|cam| {
+        let d = if known > 0.0 { cam.distance_for([k0, k1, k2, k3], face(kf), known)? } else { distance };
+        Ok((cam, d))
+    });
+    match found {
+        Ok((cam, d)) => {
+            *out = d;
+            let lines = std::slice::from_raw_parts(lines, n);
+            let lengths = std::slice::from_raw_parts_mut(lengths, n);
+            for (&[a, b, c, e, f], l) in lines.iter().zip(lengths) {
+                *l = cam.ends([a, b, c, e], face(f), d).map_or(0.0, |(p, q)| p.distance(q));
+            }
+            0
+        }
+        Err(photo::Wrong::Parallel) => 1,
+        Err(photo::Wrong::NoPerspective) => 2,
+        Err(photo::Wrong::OffFace) => 3,
+    }
 }

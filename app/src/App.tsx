@@ -506,7 +506,7 @@ function ModelingApp() {
   const finishMatch = async (mp: PhotoMatch) => {
     const m = matching;
     if (!m) return;
-    const r = await run({ cmd: "match_photo", name: mp.name, width: m.width, height: m.height, red: mp.red, green: mp.green, origin: mp.origin, distance: mp.distance, photo: m.src });
+    const r = await run({ cmd: "match_photo", name: mp.name, width: m.width, height: m.height, red: mp.red, green: mp.green, blue: mp.blue, origin: mp.origin, distance: mp.distance, known: mp.known, measure: mp.measure, photo: m.src });
     if (!r.ok) return; // keep the editor open to fix the lines
     setMatching(null);
     api.current?.goTo({ eye: r.eye as [number, number, number], target: r.target as [number, number, number], fov: r.fov as number, photo: m.src });
@@ -2380,7 +2380,7 @@ function ModelingApp() {
           </>
         )}
         {inLayout && <LayoutStage L={L} />}
-        {matching && <MatchPhoto src={matching.src} width={matching.width} height={matching.height} defaultName={tr("app.photoDefault").replace("{n}", () => String(String((scene?.views.filter((v) => v.photo).length ?? 0) + 1)))} onDone={finishMatch} onCancel={() => setMatching(null)} />}
+        {matching && <MatchPhoto units={scene?.units || "m"} src={matching.src} width={matching.width} height={matching.height} defaultName={tr("app.photoDefault").replace("{n}", () => String(String((scene?.views.filter((v) => v.photo).length ?? 0) + 1)))} onDone={finishMatch} onCancel={() => setMatching(null)} />}
 
         {!inLayout && (
         <>

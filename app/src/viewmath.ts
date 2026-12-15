@@ -28,6 +28,7 @@ interface Exports {
   paper_dim(points: number, n: number, along: number, baseline: number, offset: number, out: number): void;
   paper_dim_offset(points: number, n: number, along: number, x: number, y: number): number;
   paper_title_block(w: number, h: number, out: number): void;
+  photo_sizes(given: number, lines: number, n: number, lengths: number, out: number): number;
   turn_between(at: number): number;
   turn_split(matrix: number, out: number): void;
   turn_keyed(pose: number, given: number, edit: number, by: number): void;
@@ -549,4 +550,28 @@ export function poseAfter(now: Pose & { pivot: P3 }, e: Edit): Pose {
   put(f64, base, [now.position, now.rotation, now.scale, now.pivot, ...(e.cmd === "move" ? [e.by, e.by] : [e.center, e.cmd === "rotate" ? e.axis : e.factor])]);
   wasm.turn_keyed(base, base + 3 * POINT, e.cmd === "move" ? 0 : e.cmd === "rotate" ? 1 : 2, e.cmd === "rotate" ? e.angle : 0);
   return pose(f64, base);
+}
+
+export type PhotoLine = [number, number, number, number];
+/** The faces that meet at a matched photo's yellow dot: red and blue, green and blue, red and green. */
+export const PHOTO_FACES = ["front", "side", "flat"] as const;
+export type PhotoFace = (typeof PHOTO_FACES)[number];
+export interface PhotoSize {
+  line: PhotoLine;
+  face: PhotoFace;
+}
+/** The sizes of lines drawn on a matched photo (0: not on its face), and how far the camera was; or why there are none. */
+export function photoSizes(p: { width: number; height: number; red: [PhotoLine, PhotoLine]; green: [PhotoLine, PhotoLine]; blue?: [PhotoLine, PhotoLine] | null; origin: [number, number]; distance: number; known: (PhotoSize & { length: number }) | null }, lines: readonly PhotoSize[]): { distance: number; lengths: number[] } | "parallel" | "flat" | "offFace" {
+  if (!wasm) return { distance: p.distance, lengths: lines.map(() => 0) };
+  const n = lines.length;
+  // 35 numbers, five for each line, one length each, and the distance
+  const { base, f64 } = room(wasm, Math.ceil((36 + 6 * n) / 3));
+  const at = base / 8;
+  const k = p.known;
+  f64.set([p.width, p.height, ...p.red[0], ...p.red[1], ...p.green[0], ...p.green[1], ...(p.blue ? [...p.blue[0], ...p.blue[1]] : [0, 0, 0, 0, 0, 0, 0, 0]), ...p.origin, p.distance, ...(k?.line ?? [0, 0, 0, 0]), k ? PHOTO_FACES.indexOf(k.face) : 0, k?.length ?? 0], at);
+  lines.forEach((l, i) => f64.set([...l.line, PHOTO_FACES.indexOf(l.face)], at + 35 + 5 * i));
+  const [from, out] = [at + 35 + 5 * n, at + 35 + 6 * n];
+  const why = wasm.photo_sizes(base, base + 35 * 8, n, from * 8, out * 8);
+  if (why) return why === 1 ? "parallel" : why === 2 ? "flat" : "offFace";
+  return { distance: f64[out], lengths: Array.from(f64.subarray(from, from + n)) };
 }

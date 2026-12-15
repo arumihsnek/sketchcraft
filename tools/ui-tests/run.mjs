@@ -85,6 +85,7 @@ const SUITES = [
   ['strip-steady', 'tools/ui-tests/strip-steady.mjs', 120],
   ['copy-along-path', 'tools/ui-tests/copy-along-path.mjs', 300],
   ['animation', 'tools/ui-tests/animation.mjs', 300],
+  ['photo-measure', 'tools/ui-tests/photo-measure.mjs', 300],
   ['camera-keys', 'tools/ui-tests/camera-keys.mjs', 300],
   ['render-video', 'tools/ui-tests/render-video.mjs', 420],
   ['channel-box', 'tools/ui-tests/channel-box.mjs', 300],

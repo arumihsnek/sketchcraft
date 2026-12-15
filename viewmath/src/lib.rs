@@ -11,6 +11,7 @@ pub mod curve;
 pub mod marquee;
 pub mod opening;
 pub mod paper;
+pub mod photo;
 pub mod smooth;
 pub mod snap;
 pub mod turn;

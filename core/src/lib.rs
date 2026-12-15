@@ -63,7 +63,6 @@ pub mod meshsel;
 pub mod meshedit;
 pub mod thicken;
 pub mod blender;
-pub mod matchphoto;
 pub mod model;
 pub mod nesting;
 pub mod openings;

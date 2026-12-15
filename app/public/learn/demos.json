@@ -166,5 +166,13 @@
     "gif": "learn/gif-tracer.gif",
     "frames": 79,
     "captured": "2026-12-01"
+  },
+  "measure-from-photo": {
+    "title": "Measure furniture from a photo",
+    "about": "One photo and one size you know: line it up, type that size, and read the others off the picture.",
+    "topic": "Photos",
+    "gif": "learn/measure-from-photo.gif",
+    "frames": 31,
+    "captured": "2026-12-15"
   }
 }
