@@ -22,6 +22,8 @@ interface Exports {
   snap_remembers(): number;
   marquee(given: number, crossing: number, xyz: number, corners: number, owners: number, n: number, marks: number, nMarks: number): void;
   dabs(tris: number, nTris: number, dabs: number, nDabs: number, radius: number, hardness: number, w: number, h: number, out: number, room: number, reached: number): number;
+  smooth_room(n: number, f: number, c: number, levels: number): number;
+  smooth(points: number, n: number, sizes: number, f: number, corners: number, creased: number, c: number, levels: number, out: number): number;
   length_label(m: number, units: number, out: number): number;
   length_typed(text: number, n: number, units: number): number;
   lengths_typed(text: number, n: number, units: number, out: number, room: number): number;
@@ -411,4 +413,35 @@ export function brushTexels(tris: Float64Array | null, dabs: readonly ArrayLike<
       for (let i = 0; i < n; i++) each(at[i * 2], weight[i * 2 + 1]);
     }
   }
+}
+
+// ---- smoothing a cage (viewmath/src/smooth.rs) ------------------------------
+
+/** A cage smoothed `levels` times, as the engine builds it: triangles, two for each quad, nine numbers each, in the order
+ *  of the cage's faces. A face of k corners gives k quads, and four times as many for each level past the first.
+ *  `creased`: the point pairs of the edges that stay sharp. */
+export function smoothCage(points: readonly ArrayLike<number>[], faces: readonly (readonly number[])[], creased: readonly (readonly number[])[], levels: number): Float32Array<ArrayBuffer> {
+  const corners = faces.reduce((sum, f) => sum + f.length, 0);
+  if (!wasm || !corners || levels < 1) return new Float32Array();
+  const n = points.length;
+  const quads = corners * 4 ** (levels - 1);
+  const given = n * POINT + (faces.length + corners) * 4 + corners;
+  const outIn = Math.ceil(given / 8) * 8;
+  const { base, f64 } = room(wasm, Math.ceil((outIn + quads * 72 + wasm.smooth_room(n, faces.length, corners, levels)) / POINT));
+  put(f64, base, points);
+  const sizesAt = base + n * POINT, cornersAt = sizesAt + faces.length * 4, creasedAt = cornersAt + corners * 4, out = base + outIn;
+  const u32 = new Uint32Array(wasm.memory.buffer);
+  const sharp = new Set(creased.map(([a, b]) => Math.min(a, b) * n + Math.max(a, b)));
+  const marks = new Uint8Array(wasm.memory.buffer, creasedAt, corners);
+  let at = 0;
+  faces.forEach((f, i) => {
+    u32[sizesAt / 4 + i] = f.length;
+    f.forEach((a, k) => {
+      const b = f[(k + 1) % f.length];
+      marks[at] = sharp.has(Math.min(a, b) * n + Math.max(a, b)) ? 1 : 0;
+      u32[cornersAt / 4 + at++] = a;
+    });
+  });
+  const made = wasm.smooth(base, n, sizesAt, faces.length, cornersAt, creasedAt, corners, levels, out);
+  return new Float32Array(wasm.memory.buffer, out, made * 18).slice();
 }

@@ -3,6 +3,7 @@
 
 use crate::brush::{self, Disc, Painted, Tri};
 use crate::marquee::{Mark, Marquee};
+use crate::smooth;
 use crate::snap::{self, Ask, Edge, Guide, Hit, Plane, Ray, Recent, Scene, View};
 use crate::units::{self, Unit};
 use crate::{curve, opening};
@@ -422,4 +423,72 @@ pub unsafe extern "C" fn dabs(tris: *const Tri, n_tris: usize, dabs: *const f64,
     }
     from.done = 1;
     k
+}
+
+// ---- smoothing a cage ----
+
+/// Memory handed out from one place on, a piece after the other.
+struct Arena {
+    at: usize,
+}
+
+impl Arena {
+    /// Room for `n` of them, each a default.
+    ///
+    /// # Safety
+    /// The memory from here on is free, and there is enough of it.
+    unsafe fn take<'a, T: Copy + Default>(&mut self, n: usize) -> &'a mut [T] {
+        let at = self.at;
+        self.at = (at + n * size_of::<T>()).next_multiple_of(8);
+        for i in 0..n {
+            (at as *mut T).add(i).write(T::default());
+        }
+        std::slice::from_raw_parts_mut(at as *mut T, n)
+    }
+}
+
+/// How many bytes `smooth` needs past its triangles, for a cage of `n` points, `f` faces and `c` corners.
+#[no_mangle]
+pub extern "C" fn smooth_room(mut n: usize, mut f: usize, mut c: usize, levels: u32) -> usize {
+    let mut bytes = 0;
+    for _ in 0..levels {
+        let out = n + f + c;
+        bytes += (out + f) * size_of::<DVec3>() + n * size_of::<smooth::Around>() + c * (size_of::<smooth::Edge>() + size_of::<smooth::Side>());
+        bytes += (2 * c + n + 1 + 4 * c) * 4 + 4 * c + 9 * 8;
+        (n, f, c) = (out, c, 4 * c);
+    }
+    bytes
+}
+
+/// A cage of `n` points, with `f` faces of `sizes` corners, `c` corners in all, smoothed `levels` times (one or more), as
+/// triangles at `out`: two for each quad, three corners of three f32 each, in the order of the cage's faces. How many
+/// quads, `c` times four for each level past the first; 0 when a corner isn't one of the points.
+///
+/// # Safety
+/// Each pointer holds as many as said; `out` has room for the triangles and, past those, for `smooth_room`.
+#[no_mangle]
+pub unsafe extern "C" fn smooth(points: *const DVec3, n: usize, sizes: *const u32, f: usize, corners: *const u32, creased: *const u8, c: usize, levels: u32, out: *mut [[f32; 3]; 6]) -> usize {
+    let mut mesh = smooth::Mesh {
+        points: std::slice::from_raw_parts(points, n),
+        sizes: Some(std::slice::from_raw_parts(sizes, f)),
+        corners: std::slice::from_raw_parts(corners, c),
+        creased: std::slice::from_raw_parts(creased, c),
+    };
+    let quads = c << (2 * levels.saturating_sub(1));
+    let mut free = Arena { at: out.add(quads) as usize };
+    let mut faces = f;
+    for _ in 0..levels {
+        let (n, c) = (mesh.points.len(), mesh.corners.len());
+        let (points, corners, creased) = (free.take(n + c + faces), free.take(4 * c), free.take(4 * c));
+        let work = smooth::Work { centres: free.take(faces), around: free.take(n), edges: free.take(c), sides: free.take(c), order: free.take(2 * c), starts: free.take(n + 1) };
+        let Some(made) = smooth::step(&mesh, work, smooth::Out { points, corners, creased }) else { return 0 };
+        mesh = smooth::Mesh { points: points.get(..made).unwrap_or_default(), sizes: None, corners, creased };
+        faces = c;
+    }
+    for (quad, to) in mesh.corners.as_chunks::<4>().0.iter().zip(std::slice::from_raw_parts_mut(out, quads)) {
+        let p = quad.map(|i| mesh.points.get(i as usize).copied().unwrap_or_default());
+        let [a, b] = smooth::halves(&p).map(|half| half.map(|i| p.get(i).copied().unwrap_or_default().as_vec3().to_array()));
+        *to = [a[0], a[1], a[2], b[0], b[1], b[2]];
+    }
+    quads
 }

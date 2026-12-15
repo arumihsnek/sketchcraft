@@ -3,7 +3,7 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 import { OrthographicCamera } from "three";
 import type { Scene } from "../src/engine";
 import { forgetRecent, guideAt, infer, type InferEnv } from "../src/inference";
-import { lengthLabel, loadViewMath, openingSpot, splinePoints, typedLength, typedLengths, type P3 } from "../src/viewmath";
+import { brushTexels, lengthLabel, loadViewMath, openingSpot, smoothCage, splinePoints, typedLength, typedLengths, type P3 } from "../src/viewmath";
 
 const pts: P3[] = [[0, 0, 0], [4, 3, 0], [8, 0, 1], [9.5, -2.25, 3]];
 const wall: P3[] = [[0, -0.1, 0], [6, -0.1, 0], [6, -0.1, 2.7], [0, -0.1, 2.7]];
@@ -26,6 +26,11 @@ function snaps() {
     return [label, p.toArray(), along?.toArray(), guideAt(env, e)];
   });
 }
+const texels = (tris: Float64Array | null, dabs: number[][]) => {
+  const out: [number, number][] = [];
+  brushTexels(tris, dabs, 0.4, 0.5, 16, 16, (at, weight) => out.push([at, weight]));
+  return out;
+};
 const answers = () => [
   snaps(),
   splinePoints(pts, false, 12),
@@ -41,6 +46,9 @@ const answers = () => [
   ["m", "cm", "mm", "ft", "in"].map((u) => [0, 0.0008, -2.345678, 12345.6789].map((m) => lengthLabel(m, u))),
   ["10' 6 1/2\"", "15/16", "0.8mm", "x"].map((t) => typedLength(t, "in")),
   typedLengths("8' 12' 3\"", "m"),
+  Array.from(smoothCage([[0, 0, 0], [2, 0, 0], [2, 1, 0.3], [0, 1, 1]], [[0, 1, 2, 3]], [[0, 1]], 2)),
+  texels(new Float64Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 16, 16, 16, 0, 0]), [[0.3, 0.3, 0.1]]),
+  texels(null, [[0.4, 0.6], [1, 1]]),
 ];
 
 describe("the view's maths without WebAssembly", () => {
