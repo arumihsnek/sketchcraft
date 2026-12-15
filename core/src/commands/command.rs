@@ -209,6 +209,11 @@ pub enum Command {
         /// also give each face's outline (`outer`) and hole outlines (`inner`) as points in meters
         #[serde(default)]
         outlines: bool,
+        /// also list the edges (`group`'s, or all): `id`, its corners' ids `a` and `b` and where they are (`from`, `to`),
+        /// its `group`, and `soft` and `hidden` when they are set. Positions are then exact (not rounded to the
+        /// millimeter), and with `outlines` each face has its corners' ids: `corners`, the outline's, then each hole's
+        #[serde(default)]
+        edges: bool,
     },
     /// The shown faces of groups and component placements as world-space triangles (a group's nested groups too), for
     /// a plugin that needs their shape (what cloth falls on): `triangles`, each a flat [x, y, z, x, y, z, x, y, z] in

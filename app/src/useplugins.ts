@@ -163,7 +163,7 @@ export function usePlugins({ sel, setSel, scene, tool, setTool, say, sayAs, runF
   };
 
   // the model as a script may read it (faces, groups)
-  const readForRuby = async (plugin: Plugin) => modelForRuby(await execPlugin({ cmd: "faces", outlines: true }, plugin.id).catch(() => null), await execPlugin({ cmd: "info" }, plugin.id).catch(() => null));
+  const readForRuby = async (plugin: Plugin) => modelForRuby(await execPlugin({ cmd: "faces", outlines: true, edges: true }, plugin.id).catch(() => null), await execPlugin({ cmd: "info" }, plugin.id).catch(() => null));
 
   // what a script recorded, replayed as ONE undo step (and one save); then its messages. False: it stopped part way (and said so)
   const applyRuby = async (plugin: Plugin, r: RubyRun): Promise<boolean> => {

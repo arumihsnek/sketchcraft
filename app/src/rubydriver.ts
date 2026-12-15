@@ -6,6 +6,12 @@
 // live, applied }. With `live`, a tool the item picked stays in use, and later messages are { events } or { end: true };
 // `applied` says how many of the first message's events (and the item itself) have been replayed into the model already,
 // so what they recorded is left out of the answer (see rubytool.ts: how a form opened in the middle of a tool works).
+// Opal 1.7.3 counts bytes where it should count letters, so after a letter beyond ASCII (a © or é in a comment is
+// enough) it compiles `-(a)` and `+b` to a subtraction with nothing on one side, which stops the script when it runs.
+// Its input is plain ASCII, then: each such letter is a word while it compiles, and itself again in the result.
+export const plainRuby = (src: string) => src.replace(/[^\x00-\x7f]/g, (c) => `qz${c.charCodeAt(0).toString(16).padStart(4, "0")}zq`);
+export const fullRuby = (js: string) => js.replace(/qz([0-9a-f]{4})zq/g, (_, h: string) => String.fromCharCode(parseInt(h, 16)));
+
 export const RUBY_DRIVER = `
 globalThis.__ruby = (() => {
   const G = globalThis;
@@ -39,6 +45,7 @@ globalThis.__ruby = (() => {
       G.__need = null;
       Opal.require("sketchup_api");
       Opal.require("sketchup_tools");
+      Opal.require("sketchup_model");
       for (const name of d.entries) Opal.require(name);
       if (d.item == null) return reply({});
       const items = Opal.UI.$items();

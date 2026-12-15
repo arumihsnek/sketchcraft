@@ -4,10 +4,11 @@
 // network, no files); the app replays the commands, so they undo as usual.
 import SKETCHUP_RB from "./ruby/sketchup.rb?raw";
 import SKETCHUP_TOOLS_RB from "./ruby/sketchup_tools.rb?raw";
+import SKETCHUP_MODEL_RB from "./ruby/sketchup_model.rb?raw";
 import { SANDBOX_PREFACE, startWorker } from "./sandbox";
 import { pluginSandboxHolds } from "./cspcheck";
 import { RUBY_SHIMS } from "./rubyshims";
-import { RUBY_DRIVER } from "./rubydriver";
+import { fullRuby, plainRuby, RUBY_DRIVER } from "./rubydriver";
 import { cleanPreview, type PreviewLine } from "./pluginclean";
 import type { Plugin } from "./plugins";
 import { cleanLabel, cleanMenu } from "./pluginclean";
@@ -35,6 +36,9 @@ async function worker(code: string, limitMs: number, msg: unknown): Promise<Reco
   });
 }
 
+/** The longest a script may take to compile: a big library (TT_Lib², 60 files) needs most of a minute on an ordinary computer. */
+const COMPILE_MS = 180_000;
+
 /** Ruby files to JavaScript modules (Opal.modules), by name without .rb. */
 async function compile(files: Record<string, string>): Promise<{ js?: string; error?: string }> {
   const [rt, comp] = await Promise.all([opal(), opalCompiler()]);
@@ -58,8 +62,9 @@ self.onmessage = (e) => {
     postMessage({ error: "the Ruby compiler didn't start: " + String((err && err.message) || err) });
   }
 };`;
-  const r = await worker(`${SANDBOX_PREFACE}\n${rt}\n;\n${comp}\n;\n${driver}`, 60_000, { files });
-  return r as { js?: string; error?: string };
+  const plain = Object.fromEntries(Object.entries(files).map(([name, src]) => [name, plainRuby(src)]));
+  const r = (await worker(`${SANDBOX_PREFACE}\n${rt}\n;\n${comp}\n;\n${driver}`, COMPILE_MS, { files: plain })) as { js?: string; error?: string };
+  return r.js ? { js: fullRuby(r.js) } : r;
 }
 
 // Compiled JavaScript is kept between sessions, so the 2 MB compiler only
@@ -70,7 +75,8 @@ self.onmessage = (e) => {
 // Old entries are dropped, so the cache can't grow without end or outlive
 // the plugins it was made for.
 const OPAL = "opal-1.7.3";
-const CACHE_PREFIX = `sketchcraft.rubyjs.${OPAL}.`;
+// (".2": compiled with plainRuby)
+const CACHE_PREFIX = `sketchcraft.rubyjs.${OPAL}.2.`;
 const CACHE_MAX = 40;
 
 async function sha256(s: string): Promise<string> {
@@ -158,10 +164,13 @@ export interface RubyDialog {
   visible: boolean;
 }
 
-/** The model as the script may read it: faces in meters (the `faces` command with `outlines`), and groups. */
+/** The model as the script may read it, in meters: the `faces` command with `outlines` and `edges`, and from `info` the groups, materials and tags. */
 export interface RubyModel {
-  faces: { id: number; normal: number[]; outer: number[][]; inner?: number[][][]; group?: number | null; material?: string | null }[];
-  groups?: { id: number; name: string; kind?: string; parent?: number | null }[];
+  faces: { id: number; normal: number[]; outer: number[][]; inner?: number[][][]; corners?: number[][]; group?: number | null; material?: string | null; hidden?: boolean }[];
+  edges?: { id: number; a: number; b: number; from: number[]; to: number[]; group?: number | null; soft?: boolean; hidden?: boolean }[];
+  groups?: { id: number; name: string; kind?: string; parent?: number | null; tag?: string; hidden?: boolean; locked?: boolean }[];
+  materials?: string[];
+  tags?: { name: string; visible: boolean }[];
 }
 
 /** What the person (or a test) did while a Ruby tool was active: mouse and key events, in order. `at` is the world point under the cursor, meters. */
@@ -270,7 +279,7 @@ const EVENT_MS = 10_000;
 export async function openRuby(p: Plugin, opts: RubyOpts, live = true): Promise<OpenRuby> {
   const empty: RubyRun = { journal: [], menu: [], out: "", toasts: [], dialogs: [] };
   const failed = (error: string): OpenRuby => ({ first: { ...empty, error }, send: () => Promise.resolve({ ...empty, error }), stop: () => {} });
-  apiJs ??= cachedCompile({ sketchup_api: SKETCHUP_RB, sketchup_tools: SKETCHUP_TOOLS_RB });
+  apiJs ??= cachedCompile({ sketchup_api: SKETCHUP_RB, sketchup_tools: SKETCHUP_TOOLS_RB, sketchup_model: SKETCHUP_MODEL_RB });
   const [rt, api, mine, safe] = await Promise.all([opal(), apiJs, compiledPlugin(p), pluginSandboxHolds()]);
   if (api.error) return failed(`SketchCraft's Ruby layer: ${api.error}`);
   if (mine.error) return failed(mine.error);
@@ -336,13 +345,19 @@ function cleanRun(r: Record<string, unknown>): RubyRun {
 /** Most faces a script may read from the model (a bigger model is cut off, and the script is told). */
 export const MAX_READ_FACES = 20_000;
 
-/** Turn the engine's `faces` (with outlines) and `info` replies into the model a script reads. */
+/** Most edges: a box has twelve for its six faces. */
+const MAX_READ_EDGES = 3 * MAX_READ_FACES;
+
+/** Turn the engine's `faces` (with outlines and edges) and `info` replies into the model a script reads. */
 export function modelForRuby(faces: unknown, info: unknown): RubyModel | undefined {
-  const fl = (faces as { faces?: RubyModel["faces"] } | undefined)?.faces;
-  if (!Array.isArray(fl) || fl.length > MAX_READ_FACES) return undefined;
-  const gl = (info as { groups?: { id: number; name: string; parent?: number | null }[] } | undefined)?.groups ?? [];
+  const { faces: fl, edges } = (faces ?? {}) as { faces?: RubyModel["faces"]; edges?: RubyModel["edges"] };
+  if (!Array.isArray(fl) || fl.length > MAX_READ_FACES || (edges?.length ?? 0) > MAX_READ_EDGES) return undefined;
+  const i = (info ?? {}) as { groups?: RubyModel["groups"]; materials?: string[]; tags?: Record<string, boolean> };
   return {
     faces: fl.filter((f) => Array.isArray(f.outer) && f.outer.length >= 3),
-    groups: gl.map((g) => ({ id: g.id, name: String(g.name ?? ""), kind: "group", parent: g.parent ?? null })),
+    edges,
+    groups: (i.groups ?? []).map((g) => ({ ...g, name: String(g.name ?? ""), kind: "group" })),
+    materials: i.materials ?? [],
+    tags: Object.entries(i.tags ?? {}).map(([name, visible]) => ({ name, visible })),
   };
 }

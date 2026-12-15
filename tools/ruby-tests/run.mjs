@@ -40,7 +40,7 @@ async function runItem(id, label, selection = [], events = []) {
     if (item < 0) return { error: `no menu item ${label} (has ${menu.join(', ')})` };
     const answers = [];
     // the script reads the model as the app gives it (faces with their corners, groups)
-    const model = modelForRuby(await call({ cmd: 'faces', outlines: true }, 'plugin'), await call({ cmd: 'info' }, 'plugin'));
+    const model = modelForRuby(await call({ cmd: 'faces', outlines: true, edges: true }, 'plugin'), await call({ cmd: 'info' }, 'plugin'));
     for (let k = 0; k < 6; k++) {
       const r = await runRuby(pl, { item, answers, selection, events, model });
       if (r.need) { answers.push(r.need.defaults.map((d, i) => (r.need.lists[i] && r.need.lists[i].includes('|') ? d || r.need.lists[i].split('|')[0] : d))); continue; }

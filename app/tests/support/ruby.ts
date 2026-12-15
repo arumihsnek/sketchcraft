@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import vm, { type Context } from "node:vm";
 import { RUBY_SHIMS } from "../../src/rubyshims";
-import { RUBY_DRIVER } from "../../src/rubydriver";
+import { fullRuby, plainRuby, RUBY_DRIVER } from "../../src/rubydriver";
 
 const root = path.resolve(__dirname, "../..");
 const read = (p: string) => fs.readFileSync(path.join(root, p), "utf8");
@@ -27,9 +27,9 @@ export function compile(name: string, src: string): string {
   const hit = compiled.get(key);
   if (hit) return hit;
   const ctx = compiler();
-  ctx.__src = src;
+  ctx.__src = plainRuby(src);
   ctx.__name = name;
-  const js = vm.runInContext(`Opal.Opal.Compiler.$new(__src, Opal.hash({ file: __name, requirable: true })).$compile()`, ctx) as string;
+  const js = fullRuby(vm.runInContext(`Opal.Opal.Compiler.$new(__src, Opal.hash({ file: __name, requirable: true })).$compile()`, ctx) as string);
   compiled.set(key, js);
   return js;
 }
@@ -77,6 +77,7 @@ export function openRuby(o: RunOpts, live = true): { first: Ran; send: (msg: unk
   const mods = [
     compile("sketchup_api", read("src/ruby/sketchup.rb")),
     compile("sketchup_tools", read("src/ruby/sketchup_tools.rb")),
+    compile("sketchup_model", read("src/ruby/sketchup_model.rb")),
     ...Object.entries(o.files).map(([n, s]) => compile(n.replace(/\.rb$/i, ""), s)),
   ];
   for (const js of mods) vm.runInContext(js, ctx);
