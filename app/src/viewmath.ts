@@ -20,6 +20,9 @@ interface Exports {
   snap_guide(half: number): number;
   snap_forget(all: number): void;
   snap_remembers(): number;
+  length_label(m: number, units: number, out: number): number;
+  length_typed(text: number, n: number, units: number): number;
+  lengths_typed(text: number, n: number, units: number, out: number, room: number): number;
   closest(ox: number, oy: number, oz: number, rx: number, ry: number, rz: number, x: number, y: number, z: number, dx: number, dy: number, dz: number): number;
 }
 
@@ -292,3 +295,42 @@ export function closestAlong(ro: XYZ, rd: XYZ, o: XYZ, d: XYZ): number {
   return wasm ? wasm.closest(ro.x, ro.y, ro.z, rd.x, rd.y, rd.z, o.x, o.y, o.z, d.x, d.y, d.z) : 0;
 }
 interface XYZ { x: number; y: number; z: number }
+
+// ---- lengths in words (viewmath/src/units.rs) -------------------------------
+
+/** the units by name, in the order the Rust has them */
+const UNIT_ORDER = ["m", "cm", "mm", "ft", "in"];
+const unitNumber = (units: string) => Math.max(0, UNIT_ORDER.indexOf(units));
+/** most letters of a typed value that are read, and the bytes one can take */
+const MOST_TYPED = 200;
+
+/** The text in the memory: where it is and how long. Null: too long to be a typed length. */
+function letters(w: Exports, text: string): { base: number; n: number; out: number } | null {
+  if (text.length > MOST_TYPED) return null;
+  const bytes = new TextEncoder().encode(text);
+  // and after it, room for a length from every letter
+  const out = Math.ceil(bytes.length / 8) * 8;
+  const { base } = room(w, Math.ceil((out + MOST_TYPED * 8) / POINT));
+  new Uint8Array(w.memory.buffer).set(bytes, base);
+  return { base, n: bytes.length, out: base + out };
+}
+
+export function lengthLabel(m: number, units: string): string {
+  if (!wasm) return "";
+  const { base } = room(wasm, 3);
+  const n = wasm.length_label(m, unitNumber(units), base);
+  return String.fromCharCode(...new Uint8Array(wasm.memory.buffer, base, n));
+}
+
+/** One typed length in meters, or NaN. */
+export function typedLength(text: string, units: string): number {
+  const t = wasm && letters(wasm, text);
+  return t ? wasm!.length_typed(t.base, t.n, unitNumber(units)) : NaN;
+}
+
+export function typedLengths(text: string, units: string): number[] {
+  const t = wasm && letters(wasm, text);
+  if (!t) return [];
+  const n = wasm!.lengths_typed(t.base, t.n, unitNumber(units), t.out, MOST_TYPED);
+  return Array.from(new Float64Array(wasm!.memory.buffer, t.out, n));
+}

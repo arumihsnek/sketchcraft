@@ -2,6 +2,7 @@
 //! passes where they are, and reads the answer from the room it set aside. All numbers are f64, points three in a row.
 
 use crate::snap::{self, Ask, Edge, Guide, Hit, Plane, Ray, Recent, Scene, View};
+use crate::units::{self, Unit};
 use crate::{curve, opening};
 use core::ptr::{addr_of, addr_of_mut};
 use glam::{DMat4, DVec2, DVec3};
@@ -253,4 +254,57 @@ pub unsafe extern "C" fn snap_remembers() -> u32 {
 #[no_mangle]
 pub extern "C" fn closest(ox: f64, oy: f64, oz: f64, rx: f64, ry: f64, rz: f64, x: f64, y: f64, z: f64, dx: f64, dy: f64, dz: f64) -> f64 {
     Ray { o: DVec3::new(ox, oy, oz), d: DVec3::new(rx, ry, rz) }.closest_at(DVec3::new(x, y, z), DVec3::new(dx, dy, dz))
+}
+
+// ---- lengths in words ----
+
+/// A unit by its place in the window's list: meters, centimeters, millimeters, feet and inches, inches.
+fn unit(n: u32) -> Unit {
+    match n {
+        1 => Unit::Cm,
+        2 => Unit::Mm,
+        3 => Unit::Ft,
+        4 => Unit::In,
+        _ => Unit::M,
+    }
+}
+
+/// `m` meters as a label, at `out`, which has room for 64 letters: how many there are.
+///
+/// # Safety
+/// `out` has that room.
+#[no_mangle]
+pub unsafe extern "C" fn length_label(m: f64, units: u32, out: *mut u8) -> usize {
+    let text = units::format(m, unit(units));
+    let mut n = 0;
+    for (i, b) in text.bytes().iter().take(64).enumerate() {
+        out.add(i).write(*b);
+        n = i + 1;
+    }
+    n
+}
+
+/// The length typed in the `n` letters at `text`, in meters; not-a-number when it isn't one.
+///
+/// # Safety
+/// `text` holds `n`.
+#[no_mangle]
+pub unsafe extern "C" fn length_typed(text: *const u8, n: usize, units: u32) -> f64 {
+    units::parse(std::slice::from_raw_parts(text, n), unit(units)).unwrap_or(f64::NAN)
+}
+
+/// The lengths typed there, at `out`, which has room for `room`: how many there are.
+///
+/// # Safety
+/// `text` holds `n` and `out` has that room, apart from each other.
+#[no_mangle]
+pub unsafe extern "C" fn lengths_typed(text: *const u8, n: usize, units: u32, out: *mut f64, room: usize) -> usize {
+    let mut k = 0;
+    units::parse_all(std::slice::from_raw_parts(text, n), unit(units), |v| {
+        if k < room {
+            out.add(k).write(v);
+            k += 1;
+        }
+    });
+    k
 }

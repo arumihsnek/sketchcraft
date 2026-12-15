@@ -3,7 +3,7 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 import { OrthographicCamera } from "three";
 import type { Scene } from "../src/engine";
 import { forgetRecent, guideAt, infer, type InferEnv } from "../src/inference";
-import { loadViewMath, openingSpot, splinePoints, type P3 } from "../src/viewmath";
+import { lengthLabel, loadViewMath, openingSpot, splinePoints, typedLength, typedLengths, type P3 } from "../src/viewmath";
 
 const pts: P3[] = [[0, 0, 0], [4, 3, 0], [8, 0, 1], [9.5, -2.25, 3]];
 const wall: P3[] = [[0, -0.1, 0], [6, -0.1, 0], [6, -0.1, 2.7], [0, -0.1, 2.7]];
@@ -38,6 +38,9 @@ const answers = () => [
   openingSpot("door", wall, [0, -1, 0], [3, -0.1, 1], 7, 2.1, 0),
   openingSpot("window", wall, [0, -1, 0], [3, -0.1, 1], 1, 2.5, 0.9),
   openingSpot("door", wall, [0, 0, 1], [3, -0.1, 1], 1, 2, 0),
+  ["m", "cm", "mm", "ft", "in"].map((u) => [0, 0.0008, -2.345678, 12345.6789].map((m) => lengthLabel(m, u))),
+  ["10' 6 1/2\"", "15/16", "0.8mm", "x"].map((t) => typedLength(t, "in")),
+  typedLengths("8' 12' 3\"", "m"),
 ];
 
 describe("the view's maths without WebAssembly", () => {
