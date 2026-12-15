@@ -284,4 +284,26 @@ Match two photos of the same building, mark the same corners in both, and
 SketchCraft works out where they are in 3D. Views › Match photo…, then Model
 from photos…
 
+## Measure from one photo
+
+![Measure furniture from a photo](../demos/measure-from-photo.gif)
+
+One photo and one size you know are enough to measure a piece of furniture, a window or a wall. Take the photo from a corner,
+so that two sides show. Then, in **Previz**, choose **Views › Match photo…** and pick it.
+
+1. Drag the **yellow dot** to the nearest corner, where the faces you want to measure meet.
+2. Drag the two **red** lines along edges of the front, and the two **green** ones along edges of the side, all starting at the
+   corner. A magnifier shows what is under the handle you drag.
+3. Choose **Add blue lines** and put them on two upright edges. You can leave them out, but sizes come out about twice as exact
+   with them.
+4. Drag the **purple** line along the size you know, type its real length (`36in`, `90cm`) and say which face it is on.
+5. **Measure another size** adds a line. Put it on an edge, pick its face, and read its length.
+
+**Done** saves the photo as a scene to model over, and adds the sizes to the model as dimensions with points to snap to.
+
+A line can be measured on the three faces that meet at the yellow dot: the **front** (red and blue), the **side** (green and
+blue), and the **top or floor** (red and green). Something that stands out from its face, like a knob, reads a little large.
+With the lines placed to within a pixel, sizes are usually within one or two percent. Wide-angle photos that bend straight
+edges are less exact.
+
 Next: [Organizing](04-organizing.md)

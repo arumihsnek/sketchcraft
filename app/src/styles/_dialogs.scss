@@ -216,6 +216,71 @@
     }
   }
 
+  .mp-panel {
+    max-height: calc(100% - 28px);
+    overflow-y: auto;
+
+    .mp-known {
+      margin-top: 12px;
+    }
+
+    .mp-blue {
+      margin: 0 0 10px;
+    }
+
+    .mp-note,
+    .mp-wrong {
+      margin: 8px 0 0;
+      font-size: $font-s;
+    }
+
+    .mp-wrong {
+      color: #d1333a;
+    }
+  }
+
+  .mp-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 6px;
+
+    input {
+      width: 84px;
+      min-width: 0;
+
+      &[aria-invalid="true"] {
+        border-color: #d1333a;
+      }
+    }
+
+    b {
+      width: 14px;
+    }
+
+    output {
+      width: 76px;
+      font-weight: 600;
+    }
+
+    select {
+      flex: 1;
+      min-width: 0;
+    }
+  }
+
+  .mp-add {
+    margin-top: 2px;
+  }
+
+  .mp-size {
+    font-size: 13px;
+    font-weight: 700;
+    stroke-width: 4px;
+    paint-order: stroke;
+    pointer-events: none;
+  }
+
   .mp-key {
     display: inline-block;
     @include size(10px);

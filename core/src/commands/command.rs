@@ -1158,17 +1158,27 @@ pub enum Command {
     /// Match Photo: solve the camera from two red and two green lines drawn
     /// along a photo's edges (pixels, first line of each pair toward +axis)
     /// and the origin's spot; saves it as a view that keeps the photo.
+    /// `known`: a line of known length on a face that meets the origin sets the
+    /// scale, instead of `distance`. `measure`: lines to take the size of; each
+    /// is put in the model as a dimension, with guide points at its ends.
     MatchPhoto {
         name: String,
         width: f64,
         height: f64,
         red: [[f64; 4]; 2],
         green: [[f64; 4]; 2],
+        /// two lines along upright edges, for a more exact camera
+        #[serde(default)]
+        blue: Option<[[f64; 4]; 2]>,
         origin: [f64; 2],
         #[serde(default = "photo_distance")]
         distance: f64,
         #[serde(default)]
         photo: Option<String>,
+        #[serde(default)]
+        known: Option<KnownSize>,
+        #[serde(default)]
+        measure: Vec<PhotoLine>,
     },
     /// Dynamic Component attributes on a placement (or defaults on a
     /// component, by its component id). An empty value removes one.
@@ -3036,4 +3046,40 @@ pub struct PlaceSpot {
     pub rotate: f64,
     #[serde(default = "one_f")]
     pub scale: f64,
+}
+
+/// A line on a photo, and the face it lies on: `front` (red and blue), `side` (green and blue) or `flat` (red and green).
+#[derive(Clone, Debug, Deserialize)]
+pub struct PhotoLine {
+    pub line: [f64; 4],
+    #[serde(default)]
+    pub face: PhotoFace,
+}
+
+/// A line on a photo whose real length is known, in metres.
+#[derive(Clone, Debug, Deserialize)]
+pub struct KnownSize {
+    pub line: [f64; 4],
+    #[serde(default)]
+    pub face: PhotoFace,
+    pub length: f64,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PhotoFace {
+    #[default]
+    Front,
+    Side,
+    Flat,
+}
+
+impl From<PhotoFace> for viewmath::photo::Face {
+    fn from(f: PhotoFace) -> Self {
+        match f {
+            PhotoFace::Front => Self::Front,
+            PhotoFace::Side => Self::Side,
+            PhotoFace::Flat => Self::Flat,
+        }
+    }
 }
