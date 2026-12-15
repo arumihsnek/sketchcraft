@@ -176,7 +176,7 @@ impl Model {
             ROUGH_KIND => "Rough opening",
             _ => "Window",
         };
-        self.definitions.insert(id, Definition { name: name.to_string(), model: std::sync::Arc::new(e.model), attrs: Default::default(), source: Some(src), cuts: true, face_me: false });
+        self.definitions.insert(id, Definition { name: name.to_string(), model: std::sync::Arc::new(e.model), attrs: Default::default(), source: Some(src), cuts: true, face_me: false, cut: None });
         Ok(id)
     }
 

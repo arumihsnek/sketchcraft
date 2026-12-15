@@ -268,7 +268,17 @@ pub enum Command {
         #[serde(default)] lengths_by_size: Option<Value>,
         #[serde(default)] currency: Option<String>,
         #[serde(default)] materials: Option<Value>,
+        #[serde(default)] bands: Option<Value>,
         #[serde(default)] reset: bool,
+    },
+    /// How the cut plan cuts these parts (groups, or components: every placement of one). What is given changes, the rest
+    /// stays. `edges`: the banding by name (null: none) on the two long edges, then the two short ones; `turn`: "along" the
+    /// sheet's length, "across" it, "any", or "material" (as its material says); `skip`: leave it out.
+    CutPart {
+        ids: Vec<Id>,
+        #[serde(default)] edges: Option<[Option<String>; 4]>,
+        #[serde(default)] turn: Option<String>,
+        #[serde(default)] skip: Option<bool>,
     },
     /// Read-only: the parts packed onto sheets and boards by the model's stock (`kerf` and `trim` may be tried without
     /// saving): what is placed where, waste, and what it costs. `ids` (groups or components), or every part.
@@ -289,6 +299,11 @@ pub enum Command {
         path: String,
         #[serde(default)] ids: Vec<Id>,
         #[serde(default)] paper: Option<String>,
+    },
+    /// Write the parts list as a .csv for a spreadsheet: counts, sizes, what to cut to, banding, board feet and weight.
+    ExportCutList {
+        path: String,
+        #[serde(default)] ids: Vec<Id>,
     },
     /// Write one DXF per part for a CNC router, numbered as the cut plan numbers them (docs/dev/woodworker.md): `path` a .zip
     /// (or a .dxf when there is one part), or `dir` (the person only) a folder. `tool_diameter` in meters (default 6 mm),
