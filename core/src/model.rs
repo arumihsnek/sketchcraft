@@ -62,7 +62,7 @@ pub struct Edge {
     pub seam: bool,
 }
 
-fn is_false(b: &bool) -> bool {
+pub(crate) fn is_false(b: &bool) -> bool {
     !*b
 }
 
@@ -248,6 +248,9 @@ pub struct Group {
     /// while it is open for editing, and they move with it. None: it draws on the axes of what it sits in (#266).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub axes: Option<[[f64; 3]; 3]>,
+    /// how the cut plan cuts it: edge banding, grain, or not at all (`cut_part`)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cut: Option<crate::cutplan::PartMarks>,
 }
 
 /// A model file written before 0.3.6 holds the absolute path of the library file; keep only its name,
@@ -283,6 +286,9 @@ pub struct Definition {
     /// people and trees, like SketchUp's scale figure). Drawn facing -y.
     #[serde(default, skip_serializing_if = "is_false")]
     pub face_me: bool,
+    /// how the cut plan cuts every placement of it (`cut_part`)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cut: Option<crate::cutplan::PartMarks>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -2702,7 +2708,7 @@ impl Model {
                         r
                     });
                     let axes = g.axes.map(|[o, x, y]| [(DVec3::from(o) + by).to_array(), x, y]);
-                    self.groups.insert(new, Group { name: name.unwrap_or_else(|| format!("{} copy", g.name)), tag: g.tag.clone(), hidden: false, parent, locked: false, recipe, axes });
+                    self.groups.insert(new, Group { name: name.unwrap_or_else(|| format!("{} copy", g.name)), tag: g.tag.clone(), hidden: false, parent, locked: false, recipe, axes, cut: g.cut.clone() });
                     if let Some(p) = parent {
                         index.kids.entry(p).or_default().push(new);
                     }
