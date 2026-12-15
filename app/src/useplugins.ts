@@ -73,10 +73,14 @@ export function usePlugins({ sel, setSel, scene, tool, setTool, say, sayAs, runF
   useEffect(() => {
     for (const p of plugins.plugins) {
       if (!p.ruby || p.enabled === false) continue;
-      const libs = librariesFor(p, plugins.plugins);
-      const sig = [p, ...libs].map(rubySig).join("+");
+      const { libs, clash } = librariesFor(p, plugins.plugins);
+      const sig = [p, ...libs].map(rubySig).join("+") + (clash ?? "");
       if (rubyMenus[p.id] && menuSig.current[p.id] === sig) continue;
       menuSig.current[p.id] = sig;
+      if (clash) {
+        setRubyMenus((m) => ({ ...m, [p.id]: { error: cleanLabel(clash, 300) } }));
+        continue;
+      }
       runRuby(p, { libs }).then((r) => {
         if (menuSig.current[p.id] === sig) setRubyMenus((m) => ({ ...m, [p.id]: r.error ? { error: cleanLabel(r.error, 300) } : r.menu }));
       });
@@ -222,7 +226,9 @@ export function usePlugins({ sel, setSel, scene, tool, setTool, say, sayAs, runF
     // one read of the model serves every round
     const model = await readForRuby(plugin);
     const attrs = (await execPlugin({ cmd: "plugin_data", plugin: plugin.id }, plugin.id).catch(() => null))?.value;
-    const opts: RubyOpts = { item, libs: librariesFor(plugin, plugins.plugins), selection, model, runId: Date.now().toString(36), saved: { attrs: typeof attrs === "string" ? attrs : undefined, defaults: keptDefaults(plugin.id) } };
+    const { libs, clash } = librariesFor(plugin, plugins.plugins);
+    if (clash) return say(`${plugin.name}: ${cleanLabel(clash, 300)}`, true);
+    const opts: RubyOpts = { item, libs, selection, model, runId: Date.now().toString(36), saved: { attrs: typeof attrs === "string" ? attrs : undefined, defaults: keptDefaults(plugin.id) } };
     for (let round = 0; round < 12; round++) {
       const ruby = await openRuby(plugin, { ...opts, answers: [...answers] });
       const r = ruby.first;

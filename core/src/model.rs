@@ -3910,9 +3910,9 @@ impl Model {
             }
         }
         // a file from outside may hold an HDRI over the size a command takes (the renders read it with the same limits)
-        if self.hdri.as_ref().is_some_and(|h| h.data.len() > crate::hdri::MAX_FILE_BYTES / 3 * 4 + 16) {
+        if let Some(Err(e)) = self.hdri.as_ref().map(|h| crate::hdri::decode_data(&h.data).and_then(|b| crate::hdri::size(&b))) {
             self.hdri = None;
-            out.push("HDRI: over the size limit".to_string());
+            out.push(format!("HDRI: {e}"));
         }
         for v in self.views.iter_mut() {
             if let Some((w, h)) = v.photo.as_deref().and_then(bad) {

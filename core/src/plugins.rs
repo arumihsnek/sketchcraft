@@ -360,6 +360,10 @@ pub fn install(bytes: &[u8], file_name: Option<&str>, opts: &InstallOpts) -> Res
     if z.len() > MAX_RUBY_FILES {
         bail!("that plugin has over {MAX_RUBY_FILES} files");
     }
+    // the zip library keeps one of two entries with the same name; another program may show the other one
+    if entries_listed(bytes, z.central_directory_start()) != Some(z.len()) {
+        bail!("that zip is damaged, or has two files with the same name");
+    }
     // where plugin.json is: the top, or one folder down
     let mut names = Vec::new();
     let mut seen = std::collections::HashSet::new();
@@ -372,7 +376,11 @@ pub fn install(bytes: &[u8], file_name: Option<&str>, opts: &InstallOpts) -> Res
         }
         names.push(n);
     }
-    let manifest_at = names.iter().find(|n| n.trim_start_matches("./") == "plugin.json" || (n.ends_with("/plugin.json") && n.matches('/').count() == 1)).cloned();
+    let mut manifests = names.iter().filter(|n| n.trim_start_matches("./") == "plugin.json" || (n.ends_with("/plugin.json") && n.matches('/').count() == 1));
+    let manifest_at = manifests.next().cloned();
+    if manifests.next().is_some() {
+        bail!("the zip has more than one plugin.json: pack one plugin at a time");
+    }
     // no plugin.json but Ruby files: a SketchUp extension (.rbz)
     let ruby = manifest_at.is_none() && names.iter().any(|n| n.to_ascii_lowercase().ends_with(".rb"));
     if manifest_at.is_none() && !ruby {
@@ -446,6 +454,19 @@ pub fn install(bytes: &[u8], file_name: Option<&str>, opts: &InstallOpts) -> Res
         enable(&id, true)?;
     }
     Ok(json!({"id": id, "name": name, "files": files.len(), "replaced": replaced, "ruby": is_ruby, "sha256": about["sha256"]}))
+}
+
+/// How many files a zip's own list names, counted from the list itself (it starts at `at`). None: the list breaks off.
+fn entries_listed(zip: &[u8], at: u64) -> Option<usize> {
+    let mut rest = zip.get(usize::try_from(at).ok()?..)?;
+    let mut n = 0;
+    while rest.starts_with(b"PK\x01\x02") {
+        let len = |i: usize| Some(u16::from_le_bytes([*rest.get(i)?, *rest.get(i + 1)?]) as usize);
+        rest = rest.get(46 + len(28)? + len(30)? + len(32)?..)?;
+        n += 1;
+    }
+    // what follows the list: its end record, plain or the 64-bit one
+    (rest.starts_with(b"PK\x05\x06") || rest.starts_with(b"PK\x06\x06")).then_some(n)
 }
 
 /// What a plugin is, for the person deciding whether to install it.

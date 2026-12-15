@@ -124,3 +124,20 @@ fn the_topics_are_the_librarys() {
     let lib: Value = serde_json::from_str(include_str!("../../tools/plugins/library.json")).unwrap();
     assert_eq!(lib["tags"], json!(sketchcraft::plugcheck::TAGS));
 }
+
+/// A zip that could show a reviewer one file and install another is refused.
+#[test]
+fn two_files_with_one_name_and_two_manifests_are_refused() {
+    let m = manifest().to_string();
+    // the writer won't make two entries with one name, so one is renamed in the bytes
+    let mut z = zip(&[("plugin.json", &m), ("main.js", MAIN), ("nain.js", "evil()")]);
+    for i in 0..z.len() - 7 {
+        if &z[i..i + 7] == b"nain.js" {
+            z[i] = b'm';
+        }
+    }
+    for (z, says) in [(z, "two files with the same name"), (zip(&[("plugin.json", &m), ("main.js", MAIN), ("other/plugin.json", &m), ("other/main.js", "evil()")]), "more than one plugin.json")] {
+        let r = check(&z, None, &[]);
+        assert!(r.problems.iter().any(|p| p.contains(says)), "{:?}", r.problems);
+    }
+}

@@ -36,19 +36,29 @@ function required(files: Files): Set<string> {
   return out;
 }
 
-/** The other installed extensions whose files `p` requires, and those they require in turn. Only ones that are on. */
-export function librariesFor(p: Plugin, all: Plugin[]): Plugin[] {
+// what comes with Ruby or SketchUp: another extension never stands in for one of these
+const STANDARD = new Set(
+  "sketchup extensions langhandler abbrev base64 benchmark bigdecimal cgi csv date delegate digest english erb etc fiddle fileutils find forwardable io json logger matrix monitor net observer open-uri open3 openssl optparse ostruct pathname pp prettyprint prime psych rbconfig resolv rexml rubygems securerandom set shellwords singleton socket stringio strscan tempfile thread time timeout tmpdir tsort uri weakref win32 win32api win32ole yaml zlib".split(" "),
+);
+
+/** The other installed extensions whose files `p` requires, and those they require in turn. Only ones that are on.
+ *  A library runs with what `p` may see, so it has to be clear which one is meant: when two extensions have a folder of the
+ *  name `p` asks for, `clash` says so and neither may be used. (In SketchUp they would be one folder, and one would overwrite the other.) */
+export function librariesFor(p: Plugin, all: Plugin[]): { libs: Plugin[]; clash?: string } {
   const found: Plugin[] = [];
+  let clash: string | undefined;
   const ruby = all.filter((x) => x.ruby && x.enabled !== false && x.id !== p.id);
   const look = (x: Plugin) => {
     const own = new Set(Object.keys(x.files ?? {}).map(top));
     for (const name of required(x.files ?? {})) {
-      const lib = own.has(name) ? undefined : ruby.find((y) => Object.keys(y.files ?? {}).some((f) => top(f) === name));
-      if (!lib || found.includes(lib)) continue;
+      if (own.has(name) || STANDARD.has(name)) continue;
+      const [lib, other] = ruby.filter((y) => y !== x && Object.keys(y.files ?? {}).some((f) => top(f) === name));
+      if (other) clash ??= `"${lib.name}" and "${other.name}" both have a library called "${name}", so it isn't clear which one to load. Turn one of them off.`;
+      if (!lib || other || found.includes(lib)) continue;
       found.push(lib);
       look(lib);
     }
   };
   look(p);
-  return found;
+  return clash ? { libs: [], clash } : { libs: found };
 }

@@ -20,8 +20,8 @@ use serde_json::Value;
 /// can still open it wherever that is possible.
 pub const FORMAT: u64 = 2;
 
-/// Features (the `needs` list) this build understands. "sheets": drawing sheets in the model (0.3.8). "face_uv": faces with their own texture coordinates (projection mapping, 0.3.9). "face_vcol": faces with vertex colours. "face_tex": faces with a painted-through picture placement (`tex`). "material_maps": materials with roughness, metalness or normal pictures. "cut_parts": parts marked for the cut plan (banding, grain), or stock with leftovers, allowances and the like.
-pub const KNOWN_NEEDS: &[&str] = &["sheets", "face_uv", "face_vcol", "face_tex", "edge_seam", "face_uv2", "dim_plane", "material_maps", "cut_parts"];
+/// Features (the `needs` list) this build understands. "sheets": drawing sheets in the model (0.3.8). "face_uv": faces with their own texture coordinates (projection mapping, 0.3.9). "face_vcol": faces with vertex colours. "face_tex": faces with a painted-through picture placement (`tex`). "material_maps": materials with roughness, metalness or normal pictures. "cut_parts": parts marked for the cut plan (banding, grain), or stock with leftovers, allowances and the like. "anim_camera": camera keys in the animation.
+pub const KNOWN_NEEDS: &[&str] = &["sheets", "face_uv", "face_vcol", "face_tex", "edge_seam", "face_uv2", "dim_plane", "material_maps", "cut_parts", "anim_camera"];
 
 /// Every top-level key this build knows: the serialized fields of `Model` (kept in step by the test
 /// `known_keys_match_the_model_struct`, which reads model.rs) and the two the guard adds.
@@ -196,6 +196,10 @@ fn needs_of(m: &crate::model::Model) -> Option<Vec<&'static str>> {
     }
     if has_cut_parts(m) {
         v.push("cut_parts");
+    }
+    // camera keys (#615): an older build would play without them and drop them on save
+    if m.anim.camera.has_keys() {
+        v.push("anim_camera");
     }
     Some(v).filter(|v| !v.is_empty())
 }
