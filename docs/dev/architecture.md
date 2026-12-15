@@ -2,6 +2,7 @@
 
 ```
 core/        the engine (Rust): model, commands, importers, exporters, renderers, CLI, MCP
+viewmath/    the maths the 3D view needs at every pointer move (Rust): a crate for the engine, WebAssembly for the window
 app/         the desktop app: React + three.js interface (src/), Tauri shell (src-tauri/)
 examples/    models built from command scripts
 tools/       demo recording, IFC checks, tombstones (dead-code finder: [tombstones.md](tombstones.md))

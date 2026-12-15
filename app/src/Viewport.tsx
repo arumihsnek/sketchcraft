@@ -18,7 +18,6 @@ import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
 import { setupAO, skipAO, syncAO } from "./viewport/ao";
-import { openingSpot } from "./viewport/openingspot";
 import { cornerNear } from "./viewport/corner";
 import { pickAmongTies } from "./viewport/picktie";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
@@ -66,7 +65,7 @@ import { adoptPainted, checkerTexture, forgetPainted, profileMaterial, pbrMateri
 import { hdriRotation, loadHdriLight, type HdriLight } from "./viewport/hdri";
 import { DEFAULT_TPAINT, decodePixels, Painter, sampleRgba, stroke3DCommand, trisOf, uvAt } from "./texturepaint";
 import { UP, r4, r6, MIN_LEN, arr, circleThrough, bulgeThrough, basis, arcPoints, offsetOutline } from "./viewport/geometry";
-import { DEFAULT_SPLINE_SEGMENTS, segmentCount, splinePoints } from "./curvemath";
+import { DEFAULT_SPLINE_SEGMENTS, openingSpot, segmentCount, splinePoints } from "./viewmath";
 import { selectMarquee } from "./viewport/marquee";
 import { contextEventAction, isMenuKey, isRightClick } from "./viewport/rightclick";
 import { isMac, isTypingTarget } from "./keymap";
