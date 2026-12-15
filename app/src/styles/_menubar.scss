@@ -143,6 +143,11 @@
   }
 }
 
+/* ...or when the menus reach it (headerfit.ts measures: other languages have longer words) */
+.topbar[data-crowded] .ws-switch {
+  visibility: hidden;
+}
+
 /* 1366px is a common laptop width and Linux fonts are wider than macOS's: the product name goes before the menus can reach the switch */
 @media (max-width: 1400px) {
   .topbar .brand-name,
