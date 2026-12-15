@@ -108,7 +108,9 @@ tap **Enter** to apply it or **Cancel** to drop it.
 
 On a touch-capable screen, a small toolbar above the bottom edge gives one-shot **Shift** and **Copy**
 buttons and red, green and blue axis locks. A one-shot applies to the next action; **Escape**, changing tools
-or leaving the window clears them.
+or leaving the window clears them. Turn on **Show the Commands button on touch screens** in **Mouse &
+trackpad…** for a radial menu with Undo, Redo, Zoom extents and Select. Dismissing it never clicks the model,
+and right click and the pen side button keep working as before.
 
 **A 3D mouse (3Dconnexion SpaceMouse)** orbits, pans and zooms too, in the desktop app on macOS, Windows and Linux.
 Push or lift the cap to pan, push it away or pull it back to zoom, tilt it forward and back to orbit up and down, and

@@ -23,12 +23,15 @@ changes that boundary, the snap rules in `viewmath` or the model.
   blue axis locks through `viewport/touchmods.ts`. A one-shot applies only to the next primary contact;
   Escape, cancelling, changing tool or losing focus clears it and any axis lock. Keyboard shortcuts keep
   working while the toolbar is present.
+- An optional radial menu (off by default) is enabled in Mouse & trackpad. Its Commands button opens
+  Undo, Redo, Zoom extents and Select; the scrim or Escape closes it without reaching the canvas, and
+  right click, the context menu and pen barrel navigation are unchanged.
 - No pressure, tilt, eraser tool or palm detection. A palm arriving first can still start a tool. A driver
   that sends only mouse events can't be distinguished from a mouse.
 
 ## Checking a device
 
-Run `node tools/ui-tests/run.mjs pen-input touch-value touch-tools gestures-and-escape right-click` as in [CONTRIBUTING](../../CONTRIBUTING.md).
+Run `node tools/ui-tests/run.mjs pen-input touch-value touch-tools touch-radial gestures-and-escape right-click` as in [CONTRIBUTING](../../CONTRIBUTING.md).
 The pen suite uses Chromium's DevTools Protocol, not a digitizer. It injects `pointercancel` separately and
 asks the browser to release real capture. On hardware, use a throwaway document and check:
 
@@ -44,10 +47,11 @@ asks the browser to release real capture. On hardware, use a throwaway document 
    pending shape. Try a copy count like `x3` after a Move copy.
 7. On a touch screen, use the modifier toolbar for Shift multi-select, Copy then Move, and an axis lock
    while drawing. Check each clears after use, Escape, tool change and losing window focus.
+8. Turn on **Show the Commands button on touch screens**, open it, dismiss with Escape and a corner tap,
+   and check a pending rectangle survives. Run each command; then confirm right click and pen barrel drag
+   still open the context menu and orbit the camera.
 
-## Possible follow-ups, one change at a time
+## Possible follow-ups
 
 1. **Palm rejection:** measure contact order and hover on real devices first. Compare against navigation-only
    mode; test intentional finger input immediately after pen use. Don't assume a contact-size threshold.
-2. **Radial menu:** only after testing button conflicts, offer a small optional set of existing commands.
-   Keep right click and camera drag available; dismissing the menu must never issue a tool click.

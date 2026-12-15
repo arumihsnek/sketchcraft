@@ -486,3 +486,50 @@
     display: flex;
   }
 }
+
+/* Optional touch radial menu: opened from its own button, never from right click or the pen barrel. */
+.radial-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 15;
+  background: rgba(0, 0, 0, 0.12);
+}
+
+.radial-menu {
+  position: absolute;
+  width: 0;
+  height: 0;
+
+  button {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    min-width: 92px;
+    padding: 9px 12px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--panel);
+    color: var(--text);
+    box-shadow: var(--shadow);
+    font: inherit;
+    font-size: $font-s;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .radial-top {
+    left: 0;
+    top: -72px;
+  }
+  .radial-right {
+    left: 96px;
+    top: 0;
+  }
+  .radial-bottom {
+    left: 0;
+    top: 72px;
+  }
+  .radial-left {
+    left: -96px;
+    top: 0;
+  }
+}

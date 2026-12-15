@@ -26,6 +26,7 @@ const SUITES = [
   ['pen-input', 'tools/ui-tests/pen-input.mjs', 240],
   ['touch-value', 'tools/ui-tests/touch-value.mjs', 180],
   ['touch-tools', 'tools/ui-tests/touch-tools.mjs', 180],
+  ['touch-radial', 'tools/ui-tests/touch-radial.mjs', 180],
   ['overlay-layout', 'tools/ui-tests/overlay-layout.mjs', 300],
   ['editing-button', 'tools/ui-tests/editing-button.mjs', 420],
   ['side-tabs', 'tools/ui-tests/side-tabs.mjs', 300],

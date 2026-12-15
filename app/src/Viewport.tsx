@@ -7,6 +7,7 @@ import { innermostPart, laidOutParts } from "./laidoutbar";
 // The 3D view. Draws the engine's scene with three.js and turns mouse and
 // keyboard input into engine commands. Z is up, units are meters.
 import { useEffect, useRef, useState } from "react";
+import { useEscapeToClose } from "./sheet";
 import { ask, confirm } from "./ask";
 import { AxisGizmo } from "./gizmo";
 import * as THREE from "three";
@@ -293,6 +294,15 @@ export default function Viewport(props: Props) {
   }>({ press: null, labels: [], liveLabels: [], labelEls: new Map(), op: null, last: null, lastAt: -1, lock: null, virtual: new VirtualMods(), hover: null, hoverEdge: null, hoverGrip: null, hoverGuide: null, wall: null, rooms: [], cutaway: null, snap: null, shiftLock: false, zoomY: null, zoomAt: null, space: false, spaceUsed: false, built: null, drawn: null, fitted: false, fitNext: false, section: null, segs: { circle: 24, polygon: 6, spline: DEFAULT_SPLINE_SEGMENTS, loop: 1, loopT: null }, loopRing: null, rightDown: null, menuAt: -1e9, panAt: -1e9, selOverride: null });
 
   const [mods, setMods] = useState({ shift: false, copy: false, copyActive: false, lock: null as Axis | null });
+  const [radial, setRadial] = useState<{ x: number; y: number } | null>(null);
+  const radialBtn = useRef<HTMLButtonElement>(null);
+  const radialMenu = useRef<HTMLDivElement>(null);
+  useEscapeToClose(() => setRadial(null), radial !== null);
+  useEffect(() => {
+    if (!radial) return;
+    radialMenu.current?.querySelector<HTMLButtonElement>("button")?.focus();
+    return () => radialBtn.current?.focus();
+  }, [radial]);
   const syncMods = () => {
     const op = st.current.op;
     const next = { shift: st.current.virtual.shift, copy: st.current.virtual.copy, copyActive: !!op && (op.t === "move" || op.t === "rotate") && !!op.copy, lock: st.current.lock };
@@ -6186,6 +6196,22 @@ export default function Viewport(props: Props) {
     syncMods();
   };
   const copyOn = mods.copy || mods.copyActive;
+  const openRadial = () => {
+    const el = host.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const lp = lastPointer.current;
+    const inside = lp.x >= r.left && lp.x <= r.right && lp.y >= r.top && lp.y <= r.bottom;
+    const x = inside ? lp.x - r.left : r.width / 2;
+    const y = inside ? lp.y - r.top : r.height / 2;
+    setRadial({ x: Math.max(100, Math.min(r.width - 100, x)), y: Math.max(100, Math.min(r.height - 100, y)) });
+  };
+  const radialItems = [
+    { id: "undo", label: tl("menu.undo"), pos: "top", run: () => void run({ cmd: "undo" }) },
+    { id: "redo", label: tl("menu.redo"), pos: "right", run: () => void run({ cmd: "redo" }) },
+    { id: "fit", label: tl("menu.fit"), pos: "bottom", run: () => fit() },
+    { id: "select", label: tl("tool.select"), pos: "left", run: () => live.current.setTool("select") },
+  ];
   const cursor = tool === "orbit" ? "grab" : tool === "select" ? "default" : "crosshair";
   return (
     <div className="viewport" ref={host} style={{ cursor }}>
@@ -6275,7 +6301,35 @@ export default function Viewport(props: Props) {
             </button>
           );
         })}
+        {props.mousePrefs?.radialMenu && (
+          <>
+            <span className="touch-mods-sep" aria-hidden="true" />
+            <button ref={radialBtn} type="button" className="radial-open" aria-haspopup="menu" aria-expanded={radial !== null} aria-label={tl("vp.radialOpen")} title={tl("vp.radialOpen")} onClick={openRadial}>
+              ⋯
+            </button>
+          </>
+        )}
       </div>
+      {radial && props.mousePrefs?.radialMenu && (
+        <div className="radial-scrim" onClick={() => setRadial(null)} onContextMenu={(e) => e.preventDefault()}>
+          <div ref={radialMenu} className="radial-menu" role="menu" aria-label={tl("vp.radialMenu")} style={{ left: radial.x, top: radial.y }} onClick={(e) => e.stopPropagation()}>
+            {radialItems.map((it) => (
+              <button
+                key={it.id}
+                type="button"
+                role="menuitem"
+                className={`radial-${it.pos}`}
+                onClick={() => {
+                  setRadial(null);
+                  it.run();
+                }}
+              >
+                {it.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       {placeAsset && tool === "place" && <div className="mode-pill">{tl("vp.placing").replace("{name}", () => String(fixtureOf(placeAsset) ? translate(language, `fixture.${placeAsset}`) : TEXTURING_SET.some((m) => m.key === placeAsset) ? translate(language, `texset.${placeAsset}`) : placeAsset.startsWith("file:") ? fileLabel(placeAsset.slice(5)) : placeAsset.replace("_", " ")))}</div>}
     </div>
   );

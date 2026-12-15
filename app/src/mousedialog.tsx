@@ -121,6 +121,10 @@ export function MouseDialog({ prefs, onChange, onClose }: { prefs: MousePrefs; o
         <input type="checkbox" checked={prefs.touchNav} onChange={(e) => set({ touchNav: e.target.checked })} />
         <span>{t("mouse.touchNav")}</span>
       </label>
+      <label className="field check">
+        <input type="checkbox" checked={prefs.radialMenu} onChange={(e) => set({ radialMenu: e.target.checked })} />
+        <span>{t("mouse.radial")}</span>
+      </label>
       <div className="row gap" style={{ marginTop: 12 }}>
         <button className="btn small" onClick={() => onChange(withPreset(prefs, "sketchcraft"))}>
           {t("mouse.reset")}
