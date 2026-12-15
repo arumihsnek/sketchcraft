@@ -36,6 +36,7 @@ mod build;
 mod command;
 mod draw;
 mod drawings;
+mod viewlook;
 mod files;
 mod groups;
 mod library;
@@ -55,7 +56,7 @@ mod tables;
 mod autodraft;
 mod tags;
 
-pub use command::{Command, Factor};
+pub use command::{Command, Factor, LookArgs};
 pub use sections::cut_answer;
 
 
@@ -192,6 +193,7 @@ impl Command {
                 | Command::SheetsInfo { .. }
                 | Command::SheetTrim { preview: true, .. }
                 | Command::SheetExtend { preview: true, .. }
+                | Command::ViewportLook { args: LookArgs { preview: true, .. }, .. }
                 | Command::ViewportPoints { .. }
                 | Command::SheetRender { .. }
                 | Command::SheetIr { .. }
@@ -1484,7 +1486,7 @@ impl Engine {
             ) => self.run_media(c),
             c @ (
                 Command::Sheets { .. } | Command::ExportSheets { .. } | Command::SheetAdd { .. } | Command::SheetEdit { .. } |
-                Command::SheetDelete { .. } | Command::ViewportAdd { .. } | Command::ViewportEdit { .. } |
+                Command::SheetDelete { .. } | Command::ViewportAdd { .. } | Command::ViewportEdit { .. } | Command::ViewportLook { .. } |
                 Command::SheetItemDelete { .. } | Command::SheetsInfo { .. } | Command::SheetDim { .. } | Command::SheetReattach { .. } |
                 Command::SheetLine { .. } | Command::SheetText { .. } | Command::SheetTable { .. } | Command::SheetTablePaste { .. } | Command::SheetTrim { .. } | Command::SheetExtend { .. } | Command::SheetOffset { .. } |
                 Command::SheetDuplicate { .. } | Command::SheetOrder { .. }

@@ -767,6 +767,13 @@ pub enum Command {
         #[serde(default)]
         clear_crop: bool,
     },
+    /// Move the model inside a viewport: orbit, then pan, then zoom. The frame and everything else on the page stay. One
+    /// undo step. An orbited plan, elevation or section becomes a 3D view (parallel, to the same scale).
+    ViewportLook {
+        id: Id,
+        #[serde(flatten)]
+        args: LookArgs,
+    },
     /// Delete things on sheets (viewports, dimensions, text, lines...) by id.
     SheetItemDelete { ids: Vec<Id> },
     /// A dimension on a sheet, attached to the model: two anchors make one, more make a chain. Each anchor is
@@ -2701,6 +2708,36 @@ pub struct ViewportArgs {
     pub scene: Option<String>,
     pub label: Option<String>,
     pub tags: Option<std::collections::BTreeMap<String, crate::drafting::TagOverride>>,
+}
+
+/// What `viewport_look` does.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct LookArgs {
+    /// degrees: the viewer's way around the model (counter-clockwise from above), and up
+    pub orbit: Option<[f64; 2]>,
+    /// how far the picture moves on the paper, mm: right, down. A view to scale keeps its scale
+    pub pan_mm: Option<[f64; 2]>,
+    /// a factor: 2 shows things twice as big. A view to scale gets a new scale
+    pub zoom: Option<f64>,
+    /// the point on the sheet a zoom keeps in place (default: the middle of the viewport)
+    pub at_mm: Option<[f64; 2]>,
+    /// start from this look (the reply's `look`) instead of the saved one
+    pub from: Option<Look>,
+    /// back to the view it had before it was first moved
+    pub reset: bool,
+    /// change nothing; answer with the drawing it would have (as `sheet_ir`, this viewport only) and its `look`
+    pub preview: bool,
+    /// preview: how fine a perspective picture is, 0.5 to 6 pixels per paper mm (default 6, as printed)
+    pub px_per_mm: Option<f64>,
+}
+
+/// What a viewport shows of the model, in full.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Look {
+    pub view: crate::drafting::ViewKind,
+    pub anchor: [f64; 3],
+    pub scale: f64,
 }
 
 /// One entry of `export_sheets`' `pages`: a saved sheet's id, or a page description.
