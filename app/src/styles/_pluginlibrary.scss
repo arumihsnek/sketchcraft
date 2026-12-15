@@ -34,6 +34,24 @@
       border-color: var(--accent);
     }
   }
+
+  /* a touch screen: more tabs than fit scroll sideways with a finger, none wrap or are cut off (a computer's window keeps its row) */
+  @include touch {
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    flex-shrink: 0;
+
+    button {
+      flex: none;
+      white-space: nowrap;
+      /* the focus ring is drawn inside the row, where the scrolling area doesn't clip it */
+      &:focus-visible {
+        outline-offset: -2px;
+      }
+    }
+  }
 }
 
 .lib-count {

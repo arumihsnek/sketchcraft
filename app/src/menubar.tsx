@@ -43,7 +43,7 @@ const unfocus = () => (document.activeElement as HTMLElement | null)?.blur?.();
 /** narrower than this, the names would run under the buttons on the right of the top bar */
 export const COMPACT_MENUS = "(max-width: 1023px)";
 
-function useMatches(query: string) {
+export function useMatches(query: string) {
   const [on, setOn] = useState(() => typeof window !== "undefined" && !!window.matchMedia?.(query).matches);
   useEffect(() => {
     const m = window.matchMedia?.(query);

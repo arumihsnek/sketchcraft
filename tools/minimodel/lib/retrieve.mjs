@@ -53,7 +53,7 @@ const CORE = ["rect", "pushpull", "begin_group", "end_group", "move", "paint", "
 // Words that switch on a command the examples might not show.
 const TRIGGERS = [
   [/\bwall|room\b/, ["wall"]], [/stair|step/, ["stairs"]], [/roof|gable|hip|shed/, ["roof"]], [/column|pillar|post/, ["column", "array", "scale"]],
-  [/door|window|garage|tree|palm|car|streetlight|lamp|bench|hydrant/, ["insert"]], [/circle|round|cylinder|disc|disk|radius|diameter/, ["circle"]],
+  [/door|window|garage|tree|palm|car|streetlight|lamp|bench|hydrant/, ["insert"]], [/circle|round|cylinder|disc|disk|radius|diameter/, ["circle"]], [/torus|donut|doughnut|ring|tyre|tire|wreath|hoop|handle|arch/, ["torus"]],
   [/rotate|turn|degrees|spin|face (north|south|east|west)/, ["rotate"]], [/twice|half|scale|bigger|smaller|wider|taller|times|longer|higher|double/, ["scale"]],
   [/copy|copies|duplicate|another|second|two|three|four|five|six|row|grid|repeat/, ["copy", "duplicate", "array"]], [/delete|remove|erase|get rid/, ["delete"]],
   [/volume/, ["volume"]], [/dimension|measure|how long|distance/, ["dimension"]], [/tag|layer/, ["tag"]], [/hide|unhide|show/, ["hide", "unhide"]],

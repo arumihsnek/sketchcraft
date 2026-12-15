@@ -143,3 +143,20 @@
     line-height: 1.35;
   }
 }
+
+/* the HDRI choice in "More settings": a file, then its turn and strength */
+.render-hdri {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px 20px;
+
+  .render-hdri-file {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: $font-m;
+    color: var(--muted);
+  }
+}

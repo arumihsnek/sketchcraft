@@ -1,33 +1,22 @@
 // The Warehouse window (#688), laid out like the plugin library's Browse (the "gallery" design): categories as tabs,
 // search, and each pack's models as cards with a picture, the size, a size picker and Insert. Logic in warehouse.ts.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Icons } from "./icons";
 import { useLocale } from "./locale";
 import { Sheet, SheetHead } from "./sheet";
+import { usePicture } from "./usepicture";
 import { DEFAULT_VARIANT, fetchModel, loadWarehouse, pictureOf, sizeText, visiblePacks, type Warehouse, type WarehouseModel } from "./warehouse";
-
-/** The variant's picture, once the engine has it (null until then, or when there is none). */
-function usePicture(model: string, variant: string): string | null {
-  const [src, setSrc] = useState<string | null>(null);
-  useEffect(() => {
-    let live = true;
-    setSrc(null);
-    void pictureOf(model, variant).then((s) => live && setSrc(s));
-    return () => {
-      live = false;
-    };
-  }, [model, variant]);
-  return src;
-}
 
 function Card({ m, units, busy, onInsert }: { m: WarehouseModel; units: string; busy: boolean; onInsert: (m: WarehouseModel, variant: string) => void }) {
   const { t } = useLocale();
   const [variant, setVariant] = useState(m.variants[0].id);
   const v = m.variants.find((x) => x.id === variant) ?? m.variants[0];
-  const src = usePicture(m.id, v.id);
+  const card = useRef<HTMLElement>(null);
+  // the picture is asked for only when the card is near the screen
+  const src = usePicture(card, `${m.id}#${v.id}`, () => pictureOf(m.id, v.id));
   const label = (id: string) => (id === DEFAULT_VARIANT ? t("wh.standard") : id.replace(/-/g, " "));
   return (
-    <article className="lib-card wh-card" data-testid={`wh-card-${m.id}`}>
+    <article ref={card} className="lib-card wh-card" data-testid={`wh-card-${m.id}`}>
       {src ? (
         <img className="lib-thumb wh-thumb" src={src} alt="" />
       ) : (
@@ -71,6 +60,11 @@ export function WarehouseDialog({ units, onInsert, onClose, onToast }: { units: 
   useEffect(load, []);
   const cats = wh?.categories ?? [];
   const shown = useMemo(() => visiblePacks(cats, category, query), [cats, category, query]);
+  const pick = (id: string | null, tab: HTMLElement) => {
+    setCategory(id);
+    // a tab at the edge of a row that scrolls comes fully into view
+    tab.scrollIntoView({ inline: "nearest", block: "nearest" });
+  };
   const insert = async (m: WarehouseModel, variant: string) => {
     setBusy(true);
     try {
@@ -86,7 +80,7 @@ export function WarehouseDialog({ units, onInsert, onClose, onToast }: { units: 
       <SheetHead title={t("wh.title")} note={t("wh.note")} />
       <nav className="lib-tabs" role="tablist">
         {[null, ...cats].map((c) => (
-          <button key={c?.id ?? "all"} role="tab" aria-selected={category === (c?.id ?? null)} className={category === (c?.id ?? null) ? "on" : ""} data-testid={`wh-cat-${c?.id ?? "all"}`} onClick={() => setCategory(c?.id ?? null)}>
+          <button key={c?.id ?? "all"} role="tab" aria-selected={category === (c?.id ?? null)} className={category === (c?.id ?? null) ? "on" : ""} data-testid={`wh-cat-${c?.id ?? "all"}`} onClick={(ev) => pick(c?.id ?? null, ev.currentTarget)}>
             {c?.name ?? t("lib.all")}
           </button>
         ))}

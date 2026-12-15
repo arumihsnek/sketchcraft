@@ -155,3 +155,77 @@ fn a_crossing_is_one_undo() {
     undo(&mut e);
     assert_eq!((e.model.faces.len(), e.model.edges.len(), e.model.vertices.len()), before);
 }
+
+// ---- a storm of crossing shapes ------------------------------------------------------------------------------------
+
+/// A small deterministic stream of numbers in 0..1.
+struct Dice(u64);
+impl Dice {
+    fn next(&mut self) -> f64 {
+        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (self.0 >> 11) as f64 / (1u64 << 53) as f64
+    }
+    fn between(&mut self, lo: f64, hi: f64) -> f64 {
+        lo + (hi - lo) * self.next()
+    }
+}
+
+/// How far across the floor the storm's shapes go, in metres.
+const AREA: f64 = 10.0;
+
+/// How many sides a storm circle may have.
+const SEGMENTS: [u32; 4] = [8, 16, 24, 48];
+
+/// One random rectangle, circle or polygon on the floor, the way a person scribbling over a plan draws them.
+fn random_shape(d: &mut Dice) -> Value {
+    let k = d.next();
+    let (x, y) = (d.between(0.0, AREA), d.between(0.0, AREA));
+    if k < 0.45 {
+        json!({"cmd": "rect", "from": [x, y, 0], "to": [x + d.between(0.3, 5.0), y + d.between(0.3, 5.0), 0]})
+    } else if k < 0.75 {
+        json!({"cmd": "circle", "center": [x, y, 0], "normal": [0, 0, 1], "radius": d.between(0.3, 3.0), "segments": SEGMENTS[(d.next() * 4.0) as usize]})
+    } else {
+        let corners = 3 + (d.next() * 7.0) as usize;
+        let r = d.between(0.5, 4.0);
+        let points: Vec<Value> = (0..corners)
+            .map(|i| {
+                let a = std::f64::consts::TAU * i as f64 / corners as f64 + d.between(-0.3, 0.3);
+                let rr = r * d.between(0.4, 1.0);
+                json!([x + rr * a.cos(), y + rr * a.sin(), 0])
+            })
+            .collect();
+        json!({"cmd": "polygon", "points": points})
+    }
+}
+
+/// How many shapes the storm draws, and what the whole of it may take: before the lines and corners were found
+/// through an index, each new shape took seconds once the plan was crowded, and a hundred of them took minutes.
+const STORM_SHAPES: usize = 110;
+const STORM_LIMIT: std::time::Duration = std::time::Duration::from_secs(60);
+const SLOWEST_SHAPE_LIMIT: std::time::Duration = std::time::Duration::from_secs(15);
+
+#[test]
+fn a_storm_of_crossing_shapes_stays_quick_and_leaves_no_overlap() {
+    let (mut e, mut dice) = (Engine::new(), Dice(1));
+    let (mut outlines, mut slowest) = (Vec::new(), std::time::Duration::ZERO);
+    let all = std::time::Instant::now();
+    for _ in 0..STORM_SHAPES {
+        let cmd = random_shape(&mut dice);
+        // the shape on its own: the area the faces must add up to is what these cover together
+        let mut alone = Engine::new();
+        ok(&mut alone, cmd.clone());
+        let face = alone.model.faces.values().next().unwrap();
+        outlines.push(alone.model.pts(&face.outer).iter().map(|p| [p.x, p.y, p.z]).collect());
+        let started = std::time::Instant::now();
+        ok(&mut e, cmd);
+        slowest = slowest.max(started.elapsed());
+    }
+    assert!(all.elapsed() < STORM_LIMIT, "the storm took {:?}", all.elapsed());
+    assert!(slowest < SLOWEST_SHAPE_LIMIT, "one shape took {slowest:?}");
+    assert_no_overlap(&e, union_area(&outlines));
+    // and each shape is one undo, all the way back
+    for _ in 0..STORM_SHAPES {
+        undo(&mut e);
+    }
+    assert!(e.model.faces.is_empty());
+}

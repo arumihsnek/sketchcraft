@@ -160,8 +160,43 @@ pub fn of_face<'a>(m: &'a Model, f: &WFace) -> Option<(&'a str, &'a Texture)> {
 
 /// The image file behind a data URL: (extension, bytes).
 pub fn bytes(t: &Texture) -> Result<(&'static str, Vec<u8>)> {
+    data_url_bytes(&t.data)
+}
+
+/// The most pixels a side of a picture is kept at when a render or an export reads it (three floats a pixel in the tracer).
+pub const MAX_RENDER_SIDE: u32 = 2048;
+
+/// A picture data URL as pixels, within the safety limits and shrunk to `MAX_RENDER_SIDE` on a side.
+pub fn decode_capped(data: &str) -> Result<RgbImage> {
+    // a big picture takes a good part of a second: an agent's limit is looked at before each
+    crate::deadline::poll_now();
+    let (_, bytes) = data_url_bytes(data)?;
+    let img = crate::safety::decode_image(&bytes, None)?;
+    Ok(if img.width().max(img.height()) > MAX_RENDER_SIDE { img.thumbnail(MAX_RENDER_SIDE, MAX_RENDER_SIDE) } else { img }.to_rgb8())
+}
+
+/// A PBR set's roughness and metalness pictures as one glTF "metallic-roughness" picture (green: roughness, blue:
+/// metalness; a missing one is full, so the material's scalar alone sets it), as PNG bytes.
+pub fn pack_metal_rough(maps: &crate::model::PbrMaps) -> Result<Vec<u8>> {
+    let rough = maps.roughness.as_deref().map(decode_capped).transpose()?;
+    let metal = maps.metalness.as_deref().map(decode_capped).transpose()?;
+    let (w, h) = [&rough, &metal].into_iter().flatten().fold((1, 1), |(w, h), i| (w.max(i.width()), h.max(i.height())));
+    let fit = |i: Option<RgbImage>| i.map(|i| if i.dimensions() == (w, h) { i } else { image::imageops::resize(&i, w, h, image::imageops::FilterType::Triangle) });
+    let (rough, metal) = (fit(rough), fit(metal));
+    let mut out = RgbImage::new(w, h);
+    for (x, y, px) in out.enumerate_pixels_mut() {
+        let g = rough.as_ref().map_or(255, |i| i.get_pixel(x, y)[1]);
+        let b = metal.as_ref().map_or(255, |i| i.get_pixel(x, y)[2]);
+        *px = image::Rgb([255, g, b]);
+    }
+    let mut png = Vec::new();
+    out.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)?;
+    Ok(png)
+}
+
+fn data_url_bytes(data: &str) -> Result<(&'static str, Vec<u8>)> {
     use base64::Engine as _;
-    let Some((head, b64)) = t.data.split_once(',') else { bail!("texture isn't a data URL") };
+    let Some((head, b64)) = data.split_once(',') else { bail!("texture isn't a data URL") };
     if !head.contains(";base64") {
         bail!("texture data isn't base64");
     }

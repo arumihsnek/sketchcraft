@@ -2,7 +2,8 @@
 // presence) and the engine's gate (engine.ts) asks it about every command. Not in a room: nothing here is active.
 import { useSyncExternalStore } from "react";
 import { execHere, execPluginHere, modelText, setRoomGate } from "../engine";
-import { generateCode, normalizeCode, roomIdFor } from "./code";
+import { generateCode, hostIdFor, normalizeCode, roomIdFor } from "./code";
+import { pad } from "../scratchpad/store";
 import { savePrefs, type GroupPrefs } from "./prefs";
 import { GroupSession, RoomError, type Deps, type SocketLike } from "./session";
 
@@ -50,6 +51,7 @@ const depsFor = (page: PageDeps): Deps => ({
   changed: page.changed,
   t: page.t,
   notify: page.notify,
+  pad,
 });
 
 export interface EnterOptions extends Pick<GroupPrefs, "server" | "name" | "color"> {
@@ -66,7 +68,7 @@ export async function enterRoom(o: EnterOptions, page: PageDeps): Promise<GroupS
   for (let tries = 0; ; tries++) {
     const code = o.mode === "join" ? normalizeCode(o.code ?? "") : generateCode();
     if (!code) throw new RoomError("no-room");
-    const session = new GroupSession({ server: o.server, code, roomId: await roomIdFor(code), role: o.mode === "create" ? "host" : "guest", name: o.name, color: o.color, roomName: o.roomName }, deps);
+    const session = new GroupSession({ server: o.server, code, roomId: await roomIdFor(code), hostId: await hostIdFor(code), role: o.mode === "create" ? "host" : "guest", name: o.name, color: o.color, roomName: o.roomName }, deps);
     try {
       await session.connect();
     } catch (e) {

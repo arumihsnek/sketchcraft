@@ -1,0 +1,26 @@
+/* The notice boot-guard.js shows when the interface's script cannot start. Plain CSS (the app's styles are not loaded
+   if its script fails), and system colors so it reads in light and dark. */
+.boot-failed {
+  box-sizing: border-box;
+  max-width: 40rem;
+  margin: 4rem auto;
+  padding: 1.5rem;
+  font: 15px/1.5 -apple-system, system-ui, sans-serif;
+  color: CanvasText;
+  background: Canvas;
+  border: 1px solid GrayText;
+  border-radius: 8px;
+}
+
+.boot-failed h1 {
+  margin: 0 0 0.75rem;
+  font-size: 1.25rem;
+}
+
+.boot-failed pre {
+  white-space: pre-wrap;
+  word-break: break-all;
+  font-size: 12px;
+  user-select: text;
+  -webkit-user-select: text;
+}

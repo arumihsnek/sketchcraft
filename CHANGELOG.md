@@ -6,6 +6,106 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.3.20] - 2026-12-15
+
+### Added
+- **Photo scan (Refs #591).** Views > Photo scan…: photos taken all the way round a piece of furniture become a model at its
+  real size, from one side you measured. On a Mac (macOS 13 or later) the photos are turned into a scan by Apple's Object
+  Capture, on your own computer, with nothing uploaded. On any desktop, **Open a scan (.obj)…** takes a scan made elsewhere.
+  Bring in the scan's points to trace, flat faces fitted to it, or both; the panel says how much of the scan the faces follow.
+  Flat-sided things only: round parts come in as flats.
+- **Measure from one photo (Refs #357).** Match photo takes one size you know and reads the others off the photo, on the front,
+  the side and the top or floor. Done puts them in the model as dimensions, with guide points. Optional blue lines along two
+  upright edges and a magnifier make it steadier. There is no correction for lens distortion.
+- **Render on the graphics card (Refs #43).** Photoreal renders use Metal, DirectX 12 or Vulkan where there is one (3.5 to 4.4
+  times faster on an M1), and the processor otherwise. `SKETCHCRAFT_GPU=0` turns it off. Not on Android or in the browser.
+- **A learned denoiser (Refs #42).** Render's cleaning step is now the small network of Intel Open Image Denoise (Apache 2.0
+  weights), run by SketchCraft's own code, offline, on every platform. Four samples now look better than 512 did.
+- **Camera keys (Refs #615).** Key Camera on the animation timeline keys where the camera stands, what it looks at and its field
+  of view. Play, GIF/MP4 export, the photoreal video and Blender's video follow it. The **Flythrough** plugin (a download)
+  makes a camera move through saved views or along a path.
+- **Tool sets and panels you can move (Refs #627).** On a desktop, drag a tool set by its handle to float it or dock it to an
+  edge of the model; side panels float or change sides. Window > Lock tools and panels, and Window > Reset arrangement.
+- **Layout: move the model inside a viewport (Refs #628).** Double-click a viewport (or Move view in the Inspector), then orbit,
+  pan and zoom. A view to scale keeps its scale, the whole visit is one Undo, and Reset brings the standard view back.
+- **Cut plan: parts list, edge banding and leftovers (Refs #565).** Parts that are the same are one line with a count, finished
+  and sawn sizes, as CSV and in the PDF. Edge banding by side, grain direction per part, sheet sizes with their own prices,
+  leftovers used first, and weights. A file that uses these opens read-only in older versions.
+- **Handles for Scale.** 26 handles round what is selected: corners keep the proportions, edges and sides stretch. Shift keeps
+  the proportions, Option/Ctrl scales about the middle, and a factor (`2`) or a size (`2m`) can be typed.
+- **SketchUp extensions: mouse tools, and editing what is in the model (Refs #37).** An extension's own tool gets the mouse, the
+  keys and the Measurements box, with one Undo step a click, and scripts can erase and change existing edges and faces:
+  CleanUp³ with TT_Lib² installs and runs. Extensions' own HTML panels are not shown yet.
+- **Community plugins, the authors' half (Refs #594).** `sketchcraft check-plugin PLUGIN.zip` checks a plugin the way the app
+  would install it. How to write one: `docs/PUBLISH-A-PLUGIN.md`. The community registry itself opens later.
+- **More Warehouse models (Refs #688).** 326 in all, with new packs for trim, roof parts, framing, site, garden, plants, fences,
+  parking, transit, vehicles, boats, people, previs props, playground and sport.
+- **PBR maps and HDRI in the app (Refs #44).** The Materials panel's **PBR set** (for a picture material) has Roughness and
+  Metalness sliders and Choose / Remove for the roughness, metalness and normal pictures, with a Normal strength slider.
+  The Render window's More settings has **HDRI lighting**: Choose HDRI… (a .hdr file), Rotation and Strength. Live render
+  lights the model with the HDRI and shows it behind, and shows the maps on picture materials.
+- **HDRI lighting (Refs #44).** A Radiance .hdr picture (equirectangular, up to 4096 x 2048) can light the photoreal render
+  and Render with Blender instead of the plain sky, with a rotation and a strength. The path tracer samples it by
+  brightness (importance sampling, weighed against the surface's own bounce), so a small bright sun in it renders cleanly.
+  The picture is kept in the model; `hdri {data, rotation, strength, clear}` sets it for agents and plugins.
+- **Roughness, metalness and normal maps (Refs #44).** A material with a picture can carry the other pictures of a free PBR
+  set (ambientCG, Poly Haven). The photoreal renderer uses them (a GGX surface whose roughness and metalness vary across the
+  picture, and a normal map with tangents from the picture's own layout), they go into .glb as the metallic-roughness and
+  normal pictures (so Render with Blender builds a Principled BSDF from them), and a metalness number between 0 and 1 now
+  blends dielectric and metal instead of switching at one half. Agents and plugins set them with
+  `material {roughness_map, metalness_map, normal_map, normal_strength}`, within what `material` already allows. Files from
+  before them open unchanged.
+- **Scratchpad (#686).** Window > Scratchpad (or Sketch in the view bar) opens a panel beside the model to think on
+  paper: pen and eraser, six colours that follow the skin, four widths, Undo stroke, and Clear (which asks first).
+  Resize it by dragging its edge or with the arrow keys; Export PNG or SVG. Sketches are temporary: a new or opened model
+  starts with an empty pad. Switch on "Save sketches with the model" and they are kept in the file (a small note that
+  older versions leave alone). In Build with friends everyone draws on the same pad, each person in their own colour: a
+  guest's Clear takes out only their own strokes, the host's takes out all, and a late joiner gets the pad with the model.
+  An AI guest can draw on it through its control API.
+
+### Changed
+- **Moving app logic into Rust (Refs #729).** Snapping, units, box select, the SubD and texture paint previews, dimension lines
+  and animation turns are one copy of Rust, shared by the window and the engine, so a preview is what you get. Box select and
+  snapping are quicker in big models.
+- **Guides (Refs #732).** The cursor locks onto a guide's crossings as firmly as onto an endpoint, and one guide can be deleted
+  with Select and Delete or the Eraser.
+- **The Editing · Done button is over the model**, where it is always visible, in every layout and language.
+- **Scratchpad sketches kept with the model count as a change (Refs #686).** Temporary sketches (the default) never make
+  the model changed, so nothing asks about them when you close. With "Save sketches with the model" on, a stroke drawn,
+  cleared or switched on since the last save is an unsaved change: the browser asks before you leave, and autosave keeps the
+  sketches with the model.
+
+### Fixed
+- **Delete removes a picked dimension**, with Delete, Backspace or Edit > Delete.
+- **Moving a part no longer lags**, and it stays where you let go instead of jumping back for a moment.
+- **"SketchCraft hit a problem drawing the window"** could appear when a viewport missed an update (since 0.3.17).
+- **Shapes with corners on a face's side** no longer leave a side without its line or an old line under the new pieces.
+- **Typed lengths:** `15/16"` is 15/16 of an inch (it was read as 1 5/16"), `10ft 6in` is one length in a list, and curly marks are
+  accepted. Drawing sheets word a length the way the screen does.
+- **Deleting an animated object takes its animation with it (Refs #404)**, so the movie no longer keeps its length.
+- **Streaks in the grain of a photoreal render** are gone.
+- **Runs on macOS 10.15 (Catalina) again (Refs #665).** On an older Mac whose web view is Safari 13 the app opened to a
+  black window: the interface's script is lowered for the oldest web view it supports, and that was Safari 15, so
+  any newer syntax was a parse error that stopped the whole script. It is now built for Safari 13 (a test builds the
+  app and refuses syntax that browser cannot parse), the few built-ins Safari 13 lacks are filled in only where missing,
+  and the installer states macOS 10.15 as its minimum. If the script still cannot start, the window now says so and shows
+  the error to report instead of staying empty. Current macOS is unchanged.
+- **Android: the Warehouse, the plugin library, plugins' downloads and Map region work (Refs #722).** They said
+  "couldn't be reached" because every download ran the system's `curl`, and Android has none. On Android the app now
+  downloads inside itself (rustls, no OpenSSL) under the same rules: https only, no redirect followed, a 15 second connect
+  and 2 minute overall limit, a 32 MB cap read as it arrives. Desktop still uses `curl`, unchanged.
+- **The Warehouse no longer stalls behind its pictures, and its tabs scroll (Refs #722).** Opening the Warehouse asked for
+  every card's picture at once, and the engine took them one after another with everything else, so on a phone Insert
+  and reopening the window ("Looking up the warehouse...") waited behind hundreds of downloads. Pictures are now asked
+  for only when a card is near the screen, four at a time, and a card scrolled past before its turn is dropped from the
+  line (the plugin library's pictures share the same line). The Warehouse's and the plugin library's web reads no longer
+  hold the engine, so a slow download never delays an edit or an Insert. On Android the app keeps its connections to the
+  site open between downloads. On a touch screen the Warehouse's category tabs (and the plugin tabs) scroll sideways when
+  they don't fit, and a tab you pick comes fully into view; a computer's window is unchanged.
+
+### Security
+- **Hardening for 0.3.20.**
+
 ## [0.3.19] - 2026-12-12
 
 ### Added
@@ -114,6 +214,25 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ### Security
 - **Hardening for 0.3.19.**
+  - Build with friends: the host signs what only it may say (changes, the model, Undo results, refusals, the room name and
+    the end of a room) with a key made for that room, and guests believe only that key, so another member can't pose as the
+    host. The host checks every guest request against the modeling-only policy again, presence and welcome messages are
+    taken only from the server, a guest that reconnects keeps its host, and a model still being sent isn't queued again.
+    Remote servers must be `wss://`.
+  - Build with friends: room messages no longer travel on something one member can lock, so one member can't silence
+    the room; a guest's selection is drawn for at most 20 groups and only when it changes; a guest gets a plain
+    "not accepted" instead of the host engine's error text.
+  - Online viewer: a link that redirects to a refused address reads like any other failed load, scene and section names
+    lose direction-override characters, and a model whose first scene can't be read leaves the page ready to pick
+    another.
+  - Warehouse: the index and the kept copies are read only up to their size limit.
+  - Drawing lines for DXF are joined in near-linear time and the join obeys the time limit, so an agent's 2D DXF export
+    on a big model stops at its limit; an unknown view name is refused.
+  - Moving or deleting doors and windows in a big model works on the faces near each opening (deleting 120 windows in a
+    99,000-face model went from 19 s to under half a second), and a copied door or window that would overlap an
+    existing hole is refused.
+  - A torus sweep under 0.01° is refused.
+  - The dev bridge answers every connection when a page opens many at once.
 
 ## [0.3.18] - 2026-12-10
 
@@ -2023,7 +2142,8 @@ The first build with installers (never published as a release).
   import and export, and PNG renders with dimensions and labels.
 - Installers for macOS, Windows and Linux, and the CLI for each.
 
-[Unreleased]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.19...HEAD
+[Unreleased]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.20...HEAD
+[0.3.20]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.19...v0.3.20
 [0.3.19]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.18...v0.3.19
 [0.3.18]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.17...v0.3.18
 [0.3.17]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.16...v0.3.17

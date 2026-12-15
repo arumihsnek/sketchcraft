@@ -117,8 +117,47 @@ model on a suburban lot, a city block, a park, a desert or a waterfront.
 watch. Pick a quality (**Preview**, **Good** or **Final**), place the sun (for this view, by hand, or the real sun at
 a date and time), and **More settings** has size (HD, 4K, square, portrait,
 custom), exposure, sunlight, sky light, sun color, light bounces, a plain
-background color and the ground. **Finish** in the right panel sets each
+background color and the ground. **Remove grain** (on at first) clears the speckles with a trained denoiser, on this
+computer and offline, so a **Preview** is often all you need. **Finish** in the right panel sets each
 material: matte, satin, gloss, metal, glass, glow.
+
+### PBR sets: roughness, metalness and normal maps
+
+A material with a picture can also carry the other pictures of a free PBR set (for example a CC0 set from
+[ambientCG](https://ambientcg.com) or Poly Haven). Pick the picture material in the **Materials** panel (Textures) and use
+its **PBR set** section: **Roughness** and **Metalness** sliders, and **Choose…** / **Remove** for each of the **roughness
+map**, a **metalness map** and a **normal map** (the
+OpenGL kind, green up). They are laid the way the colour picture is, so the set lines up. A roughness or metalness map
+multiplies the material's own **Roughness** / **Metalness** number (with no number set, the map alone decides); the
+normal map's **Strength** (0 to 4) scales its bumps. The photoreal render and Render with Blender use them (Blender gets
+them as the .glb's metallic-roughness and normal pictures, which it makes into a Principled BSDF), and so do glTF/GLB
+exports. Agents and plugins set them with `material {name, roughness_map, metalness_map, normal_map, normal_strength}`
+(PNG or JPEG data: URLs; `""` takes one off). The material needs its picture first (`texture`).
+
+### HDRI lighting
+
+In the Render window, **More settings › HDRI lighting › Choose HDRI…** takes a file; **Rotation** and **Strength** appear
+under it, and **Remove** goes back to the plain sky. **Live render** shows the picture behind the model and lights it with
+it. A **Radiance .hdr** picture (an equirectangular HDRI, up to 4096 x 2048; free ones at [Poly Haven](https://polyhaven.com/hdris)
+are CC0) can light the render in place of the plain sky: the model is lit by what is in the picture and the picture shows
+behind it. It has a **rotation** (degrees, counter-clockwise seen from above; the middle of the picture looks along the red
+axis) and a **strength**. The sun lamp is off while an HDRI is set (the sun is in the picture). The path tracer samples the
+picture by brightness, so a small bright sun in it still lights cleanly. Render with Blender gets the same picture as its
+world. `.exr` files aren't read: convert them to .hdr first. The picture is kept in the model file (a model with one opens
+read-only in older versions). Agents and plugins use `hdri {data, rotation, strength, clear}`.
+
+### Live render
+
+**Live render** (a checkbox at the top of the **Previz** right panel, also **View › Live render**) shows the model lit by
+the real sun as you work: soft shadows, sky and ground. It sharpens when the view stops moving. Below it, **Sun and shadows**
+has **Shadows**, **Ambient occlusion** and the **Background**. Real sun angles come from a place you set with **File › Add
+location…** (or **Add location…** here) and from the date and time in the render window.
+
+### Standing in the model
+
+In **Previz**, the left panel's **Views** tab has **Cameras**: **Position camera** (click where to stand), **Look around**
+(drag to turn your head) and **Walk** (drag, or the arrow keys or WASD; Shift runs). Frame the shot, name it and **Save** it as
+a scene. **Match photo…**, **Model from photos…** and **Reference image…** sit below, under **From photos**.
 
 ### Render with Blender
 
@@ -135,6 +174,21 @@ so they look right in Blender and other glTF viewers.
 
 The **Timeline** (Previz workspace) makes turntables, walkthroughs and sun
 studies, exported as MP4.
+
+## A moving camera
+
+In the **Animate** workspace the camera has keys too, on the same time slider as the things you animate. Go to a frame,
+set the view the way you want it and press **Key Camera** (at the right of the time slider, in the Key menu and in the
+Dope Sheet). Go to a later frame, change the view, and press it again. The camera's keys are the short purple marks on
+the slider; in the Dope Sheet and the Graph Editor it is the row called **Camera**, where its eye, target and field of
+view are curves you can edit like any other.
+
+Play looks through the camera. Turn **Through camera** off to watch from where you are instead. **Render video…**, the
+Dope Sheet's **Export** and Blender all follow it; in the Render window, turn **Move with the camera keys** off to film
+the whole thing from the view as it is now.
+
+The **Flythrough** plugin (a download) sets the keys for you: through your saved views in order, so many seconds
+apart, or along a path you drew, looking ahead or at something.
 
 ## Drawings
 

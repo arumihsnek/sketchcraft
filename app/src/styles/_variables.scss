@@ -65,3 +65,10 @@ $group-chat-height: 180px;
 $group-state-ok: $green;
 $group-state-wait: #f0b429;
 $group-state-bad: #d92d20;
+
+// The scratchpad (scratchpad/): the strip you drag to resize it, a colour swatch, a width button, how far it rises over the stage, and the share of a phone it takes
+$pad-divider: 8px;
+$pad-swatch: 22px;
+$pad-width-button: 30px;
+$pad-layer: 45;
+$phone-pad-height: 72dvh;

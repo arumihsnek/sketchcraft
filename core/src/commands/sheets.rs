@@ -141,7 +141,7 @@ fn default_view(m: &Model, b: Bounds, parallel: bool) -> ViewKind {
     }
 }
 
-fn validate(v: &Viewport) -> Result<()> {
+pub(super) fn validate(v: &Viewport) -> Result<()> {
     if v.rect_mm[2] <= 0.0 || v.rect_mm[3] <= 0.0 {
         bail!("a viewport needs a width and a height above 0 (rect_mm is x, y, width, height in millimetres)");
     }
@@ -483,6 +483,9 @@ impl Engine {
                 }
                 if let Some(s) = scale {
                     v.scale = s;
+                    if let Some(h) = &mut v.home {
+                        h.scale = s;
+                    }
                     // a scale the person or agent set is the scale: the export no longer fits the picture, and a
                     // perspective 3D view becomes a parallel one (only a parallel view can be to scale)
                     drop_legacy(&mut v, "fit");
@@ -503,6 +506,9 @@ impl Engine {
                     v.crop = None;
                 }
                 let was_parallel = matches!(v.view, ViewKind::View3d { parallel: true, .. });
+                if args.view.is_some() || args.from_view.is_some() {
+                    v.home = None; // a view picked for it: nothing to reset
+                }
                 if let Some(view) = &args.view {
                     v.view = view.clone();
                     v.extra.remove("legacy"); // every old-style option (fit, callouts, marks, levels, section mark, view name) described the old view
@@ -534,6 +540,7 @@ impl Engine {
                 self.model.sheet_items.insert(id, Arc::new(SheetItem::Known(ItemKind::Viewport(v))));
                 json!({"viewport": id})
             }
+            Command::ViewportLook { id, args } => self.viewport_look(id, args)?,
             Command::SheetItemDelete { ids } => {
                 if let Some(bad) = ids.iter().find(|i| !self.model.sheet_items.contains_key(i)) {
                     bail!("no sheet item {bad}");
@@ -921,7 +928,7 @@ impl Engine {
 }
 
 /// Forget one of the old-style options kept under `extra["legacy"]` (an edit has made it untrue).
-fn drop_legacy(v: &mut Viewport, key: &str) {
+pub(super) fn drop_legacy(v: &mut Viewport, key: &str) {
     if let Some(Value::Object(l)) = v.extra.get_mut("legacy") {
         l.remove(key);
     }

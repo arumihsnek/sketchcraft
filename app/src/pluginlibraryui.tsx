@@ -26,9 +26,11 @@ function usePicture(e: LibEntry, n: number): string | null {
   useEffect(() => {
     let live = true;
     setSrc(null);
-    if (n < e.pictures) void pictureOf(e.id, n).then((s) => live && setSrc(s));
+    const asked = n < e.pictures ? pictureOf(e.id, n) : null;
+    void asked?.picture.then((s) => live && setSrc(s));
     return () => {
       live = false;
+      asked?.cancel();
     };
   }, [e.id, e.pictures, n]);
   return src;

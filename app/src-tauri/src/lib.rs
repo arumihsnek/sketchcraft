@@ -137,6 +137,11 @@ fn guarded<T>(f: impl FnOnce() -> T, fallback: impl FnOnce(String) -> T) -> T {
 #[tauri::command(async)]
 fn exec(state: tauri::State<App>, cmd: Value, source: Option<String>, plugin: Option<String>) -> Value {
     let caller = if source.as_deref() == Some("plugin") { sketchcraft::policy::Caller::Plugin } else { sketchcraft::policy::Caller::Ui };
+    // the web reads (the warehouse, the plugin library) never touch the model: they run without the engine, so a slow
+    // download doesn't hold up an edit, or an Insert waiting for its own file (core: `exec_detached`)
+    if let Some(reply) = guarded(|| sketchcraft::exec_detached(&caller, &cmd), |_| None) {
+        return reply;
+    }
     let mut live = engine(&state);
     guarded(|| live.exec_as_from(&caller, &cmd, plugin.as_deref()), |msg| serde_json::json!({"ok": false, "error": format!("SketchCraft hit a bug running that ({msg}). Undo if anything looks wrong.")}))
 }

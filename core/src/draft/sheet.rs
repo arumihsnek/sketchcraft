@@ -209,10 +209,9 @@ fn notes_box(cv: &mut Cv, pens: &Pens, notes: &[String], sw: f64, sh: f64) {
 #[allow(clippy::too_many_arguments)]
 fn title_block(cv: &mut Cv, pens: &Pens, project: &str, title: &str, date: &str, n: usize, total: usize, sw: f64, sh: f64) {
     let y = |mm: f64| (sh - mm) * PT;
-    let (tw, th) = (110.0f64.min(sw * 0.4), 32.0);
-    let (tx, ty) = (sw - 10.0 - tw, sh - 10.0 - th);
+    let viewmath::paper::TitleBlock { x: tx, y: ty, w: tw, h: th, project: row } = viewmath::paper::title_block(sw, sh);
     cv.rect(tx * PT, y(ty + th), tw * PT, th * PT, &pens.ink(pens.heavy));
-    cv.line((tx * PT, y(ty + 14.0)), ((tx + tw) * PT, y(ty + 14.0)), &pens.ink(pens.thin));
+    cv.line((tx * PT, y(ty + row)), ((tx + tw) * PT, y(ty + row)), &pens.ink(pens.thin));
     cv.role = Role::Heading1;
     cv.text((tx + 4.0) * PT, y(ty + 9.0), project, 12.0, true, pens.ink, 0.0);
     cv.role = Role::Heading2;

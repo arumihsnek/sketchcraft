@@ -1,4 +1,5 @@
 import { build, defineConfig } from "vite";
+import { BUILD_TARGETS } from "./build-targets.mjs";
 import react from "@vitejs/plugin-react";
 import pkg from "./package.json";
 import { readContributors } from "./contributors.mjs";
@@ -15,7 +16,7 @@ const BRIDGE_PORT = Number(env.VITE_BRIDGE_PORT ?? 5175);
 const tombstones = env.SKETCHCRAFT_TOMB_LOG ? [(await import("../tools/tombstones/vite-plugin.mjs")).default()] : [];
 
 // The /try page's build (tools/web/build.mjs): the engine is WebAssembly in a worker, and the page gets the desktop
-// app's content security policy, plus 'wasm-unsafe-eval' so the engine can start (and framing by the site itself).
+// app's content security policy (and framing by the site itself).
 const web = env.VITE_ENGINE === "wasm";
 const webCsp = {
   name: "sketchcraft-web-csp",
@@ -46,10 +47,10 @@ export default defineConfig({
   // the app's version, shown in the File menu (kept equal to tauri.conf.json's)
   // and the people thanked in Help > About, read from git history (contributors.mjs; [] without history)
   define: { __APP_VERSION__: JSON.stringify(pkg.version), __CONTRIBUTORS__: JSON.stringify(readContributors()) },
-  // The desktop app runs in the system's web view: on macOS 12 that can be WebKit from Safari 15, so the script is
-  // lowered for it (newer syntax there is a parse error and a white window). tests/oldwebkit.test.ts keeps out
+  // The desktop app runs in the system's web view: on macOS 10.15 that can be WebKit from Safari 13, so the script is
+  // lowered for it (newer syntax there is a parse error and a black window; build-targets.mjs). tests/oldwebkit.test.ts keeps out
   // what can't be lowered, such as regex lookbehind.
-  build: { target: ["safari15", "chrome100", "firefox100"] },
+  build: { target: BUILD_TARGETS },
   clearScreen: false,
   // templates import ../examples from the repo root
   server: { port: PORT, strictPort: true, host: "127.0.0.1", fs: { allow: [".."] } },

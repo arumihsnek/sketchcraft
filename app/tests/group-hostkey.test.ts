@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canonical, fingerprintOf, makeHostKey, pinKey, signedText } from "../src/group/hostkey";
+import { canonical, fingerprintOf, makeHostKey, pinKey, readStamp, signedText, Stamper, StampLedger, STAMP_LANES } from "../src/group/hostkey";
 import { MAX_REMOTE_GROUPS, cappedSelection, remoteSelectionKey } from "../src/group/remotesel";
 
 describe("the host's key", () => {
@@ -55,5 +55,26 @@ describe("what a remote selection costs to draw", () => {
     expect(remoteSelectionKey([{ ...remote("a", sel([1])), cursor: { ...remote("a", sel([1])).cursor!, x: 5 } }])).toBe(a);
     expect(remoteSelectionKey([remote("a", sel([1, 2]))])).not.toBe(a);
     expect(remoteSelectionKey([remote("a", null)])).toBe("");
+  });
+});
+
+describe("freshness numbers", () => {
+  it("counts up inside each lane on its own", () => {
+    const host = new Stamper();
+    expect([host.next(0), host.next(0), host.next(1), host.next(0)]).toEqual([{ lane: 0, ctr: 1 }, { lane: 0, ctr: 2 }, { lane: 1, ctr: 1 }, { lane: 0, ctr: 3 }]);
+  });
+
+  it("takes a number once, and nothing at or below the highest taken in its lane", () => {
+    const guest = new StampLedger();
+    expect(guest.isNew({ lane: 1, ctr: 5 })).toBe(true);
+    guest.take({ lane: 1, ctr: 5 });
+    expect([4, 5].map((ctr) => guest.isNew({ lane: 1, ctr }))).toEqual([false, false]);
+    expect(guest.isNew({ lane: 1, ctr: 6 })).toBe(true);
+    expect(guest.isNew({ lane: 0, ctr: 1 })).toBe(true);
+  });
+
+  it("reads a stamp only when both numbers are whole and in range", () => {
+    expect(readStamp({ lane: 2, ctr: 7 })).toEqual({ lane: 2, ctr: 7 });
+    for (const bad of [{}, { lane: 0 }, { ctr: 1 }, { lane: STAMP_LANES, ctr: 1 }, { lane: -1, ctr: 1 }, { lane: 0, ctr: 0 }, { lane: 0, ctr: 1.5 }, { lane: 0, ctr: 2 ** 41 }, { lane: "0", ctr: 1 }]) expect(readStamp(bad)).toBeNull();
   });
 });

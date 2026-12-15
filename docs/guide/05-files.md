@@ -95,6 +95,7 @@ says which one and why.
 
 | Format | From | Notes |
 | --- | --- | --- |
+| `.sketchcraft` | SketchCraft | your own models (**Import…** is named for it: **Import SketchCraft, SketchUp, CAD or OBJ…**) |
 | `.skp` | SketchUp 6 to 8 and 2013 onward | geometry, groups, components, colors and textures |
 | `.dwg`, `.dxf` | AutoCAD and most CAD apps | DXF works on its own. DWG needs a free helper (below) |
 | `.ifc` | Revit, ArchiCAD and other BIM apps | needs a free helper (below). Each element becomes a group, tagged by storey |
@@ -157,9 +158,10 @@ FBX, keep the `<name>_textures` folder beside it.
 ## Exporting
 
 **File › Export ▸**: glTF (`.glb`), FBX (`.fbx`), OBJ, STL and 3MF (for 3D printing, in millimetres: see [Print check](03-shaping.md#print-check-ready-for-a-slicer)), Collada
-(`.dae`), 3D DXF, DWG, IFC, a PDF or PNG of the view, a scene tour (MP4), and
-section cuts (SVG, DXF). Also on the File menu: **Make blueprint (PDF)**,
-**Drawing sheets (PDF)** at true scale, and **Generate report (CSV)**.
+(`.dae`), 3D DXF, DWG, IFC, a PDF or PNG of the view, **Export texture…**, a scene tour (MP4), a flipbook (GIF or MP4), a web
+page, and section cuts (SVG, DXF). **2D DXF (current view)…** writes the view you are looking at as flat lines for CAD
+(greyed out in the Layout workspace, which has no model view to write). Also on the File menu: **Make blueprint (PDF)**,
+**Drawing sheets (PDF)** at true scale, **Timeline (video)…**, **Add location…**, **3D Text…** and **Generate report (CSV)**.
 
 **FBX** is for game engines and 3D tools (Unity, Unreal, Blender, Maya). Every group and
 component becomes its own object, nested the way it is nested in your model and
@@ -168,5 +170,20 @@ materials (colour, finish). Pictures used as textures are saved beside the file 
 `<name>_textures` folder and linked by a relative path, so keep the two together.
 Units are metres and Y is up. It is binary FBX (7.4); agents can ask for the text
 version with `binary: false` (Blender doesn't open text FBX).
+
+## Building together
+
+![Build with friends](images/build-with-friends.jpg)
+
+**File › Build with friends…** is for building one model together, live, with up to 6 builders. It opens a small window with
+two tabs.
+
+- **Create a room:** give the room a **Room name**, your own **Your name** and a **Your colour** (eleven to choose from, so
+  others can tell you apart), then **Create room**.
+- **Join a room:** type the **Room code** you were given, your name and colour, then **Join room**. Joining replaces the model
+  in your window with the room's model.
+
+**Server** is the address everyone in a room has to share. Leave it as it is to use SketchCraft's free server; if you run your
+own, put its `wss://` address there instead.
 
 Next: [Presenting](06-presenting.md)
