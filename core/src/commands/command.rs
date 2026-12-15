@@ -1604,6 +1604,9 @@ pub enum Command {
         end: Option<usize>,
         #[serde(default)]
         fps: Option<f64>,
+        /// stay with one camera (the options') even when the camera has keys
+        #[serde(default)]
+        fixed_camera: bool,
         #[serde(flatten)]
         opts: RenderOpts,
     },
@@ -1757,7 +1760,21 @@ pub enum Command {
     /// everything as it is now (Set Key). Values are changes on top of the model; the model itself isn't moved.
     /// `interp` (linear, stepped, auto, flat) and `ease` (none, in, out, in_out) shape the curve leaving the key.
     AnimKey {
+        #[serde(default)]
         ids: Vec<Id>,
+        /// key the camera (the id 0): where it stands (`eye`), what it looks at (`target`) and its `fov`, degrees. What
+        /// is left out is keyed as the animation has it at that time
+        #[serde(default)]
+        camera: bool,
+        /// the camera where this saved view (scene) has it
+        #[serde(default)]
+        view: Option<String>,
+        #[serde(default)]
+        eye: Option<[f64; 3]>,
+        #[serde(default)]
+        target: Option<[f64; 3]>,
+        #[serde(default)]
+        fov: Option<f64>,
         #[serde(default)]
         time: Option<f64>,
         #[serde(default)]
@@ -1786,6 +1803,9 @@ pub enum Command {
         ids: Option<Vec<Id>>,
         #[serde(default)]
         all: bool,
+        /// the camera's keys (the id 0)
+        #[serde(default)]
+        camera: bool,
         #[serde(default)]
         channels: Option<Vec<String>>,
         #[serde(default)]
@@ -1826,18 +1846,21 @@ pub enum Command {
         samples: usize,
     },
     /// Render the animation to `path` (.gif or .mp4, the latter needs ffmpeg): every frame of the range at `fps`
-    /// (default the animation's), the model posed at its time. Render options apply (camera, width, height...). The
+    /// (default the animation's), the model posed at its time, seen through the keyed camera if there is one. Render options apply (camera, width, height...). The
     /// person's alone, like `animate`.
     AnimExport {
         path: String,
         #[serde(default)]
         fps: Option<f64>,
+        /// stay with one camera (the options') even when the camera has keys
+        #[serde(default)]
+        fixed_camera: bool,
         #[serde(flatten)]
         opts: RenderOpts,
     },
     /// Render the animation as a video, in the background (#412): each frame of `start`..`end` (numbered from the start of the
     /// animation's range; default all of it) at `fps` (default the animation's), the model posed at its time, drawn with the
-    /// photoreal path tracer from one camera, joined by ffmpeg into an H.264 .mp4 at `path`. `anim_render_status` follows
+    /// photoreal path tracer through the keyed camera (one camera when it has no keys), joined by ffmpeg into an H.264 .mp4 at `path`. `anim_render_status` follows
     /// it. The look options are `photoreal`'s. Never touches the model. The person's alone (it writes a file and starts
     /// ffmpeg).
     AnimRender {
@@ -1878,6 +1901,9 @@ pub enum Command {
         ground_color: Option<String>,
         #[serde(default)]
         warmth: f32,
+        /// stay with one camera (the options') even when the camera has keys
+        #[serde(default)]
+        fixed_camera: bool,
         #[serde(flatten)]
         opts: RenderOpts,
     },

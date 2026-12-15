@@ -283,7 +283,8 @@ the Previz timeline (File > Timeline…) shows when the *Animation timeline* plu
 already holds object keyframes, so a model somebody sends you still plays without the plugin. The keys live in the model
 (`anim`), set with `anim_key` / `anim_clear` / `anim_range` and read with `anim_info` / `anim_eval`; `anim_show` makes
 the view (and pictures) show the model posed at a time without changing it; `anim_curve` reads a channel's values over
-time. All seven are allowed for plugins. `anim_export` (the animation as a GIF or MP4) is not: it writes a file, so it
+time. `anim_key {camera: true, view: "Front door", time: 4}` keys the camera at a saved view (or give it an `eye`, a
+`target` and a `fov`), and videos are then seen through it. All seven are allowed for plugins. `anim_export` (the animation as a GIF or MP4) is not: it writes a file, so it
 is the person's alone, like `animate`.
 
 ## A mode a plugin turns on: Play
