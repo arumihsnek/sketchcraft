@@ -109,7 +109,7 @@ fn ruby_files(folder: &Path) -> Result<BTreeMap<String, String>> {
             } else if p.extension().and_then(|x| x.to_str()).is_some_and(|x| x.eq_ignore_ascii_case("rb")) {
                 let text = std::fs::read_to_string(&p)?;
                 total += text.len();
-                if total > 2 << 20 || out.len() >= 200 {
+                if total > 2 << 20 || out.len() >= MAX_RUBY_FILES {
                     bail!("its Ruby files are over 2 MB");
                 }
                 let rel = p.strip_prefix(folder).unwrap_or(&p).to_string_lossy().replace('\\', "/");
@@ -283,6 +283,9 @@ pub fn slug(s: &str) -> String {
 
 pub const MAX_ZIP: usize = 8 << 20;
 const MAX_FILES: usize = 64;
+/// A SketchUp extension may have more: a library others load from has a file for each thing it does (TT_Lib² has 96).
+/// The size limits are the same.
+const MAX_RUBY_FILES: usize = 400;
 const MAX_UNPACKED: u64 = 16 << 20;
 /// How many set-aside plugins `.removed` keeps (the newest).
 const KEEP_REMOVED: usize = 20;
@@ -349,8 +352,8 @@ pub fn install(bytes: &[u8], file_name: Option<&str>, opts: &InstallOpts) -> Res
         return install_ruby(vec![(name, text.as_bytes().to_vec())], opts);
     }
     let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).context("that isn't a .zip, .rbz or .rb file")?;
-    if z.len() > MAX_FILES {
-        bail!("that plugin has over {MAX_FILES} files");
+    if z.len() > MAX_RUBY_FILES {
+        bail!("that plugin has over {MAX_RUBY_FILES} files");
     }
     // where plugin.json is: the top, or one folder down
     let mut names = Vec::new();
@@ -369,6 +372,9 @@ pub fn install(bytes: &[u8], file_name: Option<&str>, opts: &InstallOpts) -> Res
     let ruby = manifest_at.is_none() && names.iter().any(|n| n.to_ascii_lowercase().ends_with(".rb"));
     if manifest_at.is_none() && !ruby {
         bail!("no plugin.json in it (or .rb files, for a SketchUp extension)");
+    }
+    if !ruby && z.len() > MAX_FILES {
+        bail!("that plugin has over {MAX_FILES} files");
     }
     let prefix = manifest_at.as_deref().map(|m| m.trim_start_matches("./").trim_end_matches("plugin.json").to_string()).unwrap_or_default();
     let mut files: Vec<(String, Vec<u8>)> = Vec::new();

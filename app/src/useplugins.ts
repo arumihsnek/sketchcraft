@@ -7,6 +7,7 @@ import { useLocale } from "./locale";
 import { PLUGINS_UI } from "./pluginsui";
 import { execPlugin, modelRevision, type Reply, type Scene } from "./engine";
 import { modelForRuby, openRuby, runRuby, type RubyOpts, type RubyRun } from "./ruby";
+import { librariesFor } from "./rubylibs";
 import { rubyTool } from "./rubytool";
 import { isTypingTarget } from "./keymap";
 import { cleanLabel, displayAllowed, type PreviewLine } from "./pluginclean";
@@ -72,10 +73,11 @@ export function usePlugins({ sel, setSel, scene, tool, setTool, say, sayAs, runF
   useEffect(() => {
     for (const p of plugins.plugins) {
       if (!p.ruby || p.enabled === false) continue;
-      const sig = rubySig(p);
+      const libs = librariesFor(p, plugins.plugins);
+      const sig = [p, ...libs].map(rubySig).join("+");
       if (rubyMenus[p.id] && menuSig.current[p.id] === sig) continue;
       menuSig.current[p.id] = sig;
-      runRuby(p, {}).then((r) => {
+      runRuby(p, { libs }).then((r) => {
         if (menuSig.current[p.id] === sig) setRubyMenus((m) => ({ ...m, [p.id]: r.error ? { error: cleanLabel(r.error, 300) } : r.menu }));
       });
     }
@@ -163,7 +165,7 @@ export function usePlugins({ sel, setSel, scene, tool, setTool, say, sayAs, runF
   };
 
   // the model as a script may read it (faces, groups)
-  const readForRuby = async (plugin: Plugin) => modelForRuby(await execPlugin({ cmd: "faces", outlines: true }, plugin.id).catch(() => null), await execPlugin({ cmd: "info" }, plugin.id).catch(() => null));
+  const readForRuby = async (plugin: Plugin) => modelForRuby(await execPlugin({ cmd: "faces", outlines: true, edges: true }, plugin.id).catch(() => null), await execPlugin({ cmd: "info" }, plugin.id).catch(() => null));
 
   // what a script recorded, replayed as ONE undo step (and one save); then its messages. False: it stopped part way (and said so)
   const applyRuby = async (plugin: Plugin, r: RubyRun): Promise<boolean> => {
@@ -214,12 +216,13 @@ export function usePlugins({ sel, setSel, scene, tool, setTool, say, sayAs, runF
       ...sel.groups.map((id) => ({ id, name: scene?.groups.find((g) => g.id === id)?.name ?? "", kind: "group" })),
       ...sel.instances.map((id) => ({ id, name: scene?.instances.find((i) => i.id === id)?.name ?? "", kind: "instance" })),
       ...sel.faces.map((id) => ({ id, name: "", kind: "face" })),
+      ...sel.edges.map((id) => ({ id, name: "", kind: "edge" })),
     ];
     const revision = modelRevision();
     // one read of the model serves every round
     const model = await readForRuby(plugin);
     const attrs = (await execPlugin({ cmd: "plugin_data", plugin: plugin.id }, plugin.id).catch(() => null))?.value;
-    const opts: RubyOpts = { item, selection, model, runId: Date.now().toString(36), saved: { attrs: typeof attrs === "string" ? attrs : undefined, defaults: keptDefaults(plugin.id) } };
+    const opts: RubyOpts = { item, libs: librariesFor(plugin, plugins.plugins), selection, model, runId: Date.now().toString(36), saved: { attrs: typeof attrs === "string" ? attrs : undefined, defaults: keptDefaults(plugin.id) } };
     for (let round = 0; round < 12; round++) {
       const ruby = await openRuby(plugin, { ...opts, answers: [...answers] });
       const r = ruby.first;
@@ -237,7 +240,7 @@ export function usePlugins({ sel, setSel, scene, tool, setTool, say, sayAs, runF
       const ok = await applyRuby(plugin, r);
       setPluginRuns((n) => n + 1);
       // panels (UI::HtmlDialog) aren't shown yet
-      for (const d of r.dialogs.slice(0, 3)) if (displayAllowed(plugin.id)) sayAs(plugin, `opened the panel "${cleanLabel(d.title, 80) || "untitled"}", which SketchCraft doesn't show yet`);
+      for (const d of r.dialogs.filter((d) => d.visible).slice(0, 3)) if (displayAllowed(plugin.id)) sayAs(plugin, `opened the panel "${cleanLabel(d.title, 80) || "untitled"}", which SketchCraft doesn't show yet`);
       if (!r.tool || !ok) return ruby.stop();
       setPluginTool({ name: `${label} · plugin “${plugin.name.slice(0, 40)}”`.replace(/…$/, ""), hint: "", preview: [], anchor: null });
       const session = rubyTool(plugin, ruby, { ...opts, answers }, revision, {

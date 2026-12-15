@@ -47,7 +47,7 @@ end
 class Array
   def pack(fmt)
     items = dup
-    out = +""
+    out = [] # (a Ruby string can't grow in place here)
     fmt.to_s.scan(/([a-zA-Z])(\*|\d+)?/).each do |d, n|
       case d
       when "a", "A"
@@ -57,6 +57,10 @@ class Array
       when "U"
         cnt = n == "*" ? items.length : (n || 1).to_i
         cnt.times { out << items.shift.chr }
+      when "P", "p"
+        # a pointer: there is none, but its size is how scripts tell 64 bits from 32
+        items.shift
+        out << "\0" * 8
       else
         size = { "C" => 1, "c" => 1, "S" => 2, "s" => 2, "v" => 2, "n" => 2, "L" => 4, "l" => 4, "V" => 4, "N" => 4 }[d]
         raise ArgumentError, "pack(#{d}) isn't supported in SketchCraft yet" unless size
@@ -69,68 +73,12 @@ class Array
         end
       end
     end
-    out
+    out.join
   end
 end
 
 module SC
   KEYS = {}
-
-  # the model's faces as they were when the run started (host sends them as meters)
-  def self.seed_model(model)
-    snap = `globalThis.__model`
-    return if `#{snap} == null`
-    in_ = 1.0 / M_PER_IN
-    verts = {}
-    edges = {}
-    etarget = {}
-    groups = {}
-    (`#{snap}.groups || []`).each do |g|
-      id = `#{g}.id`
-      groups[id] = Sketchup::Selected.new(id, `#{g}.name || ""`, `#{g}.kind || "group"`)
-    end
-    # each group is an entity of the one it sits in, or of the model
-    (`#{snap}.groups || []`).each do |g|
-      up = groups[`#{g}.parent == null ? -1 : #{g}.parent`]
-      (up ? up.entities : model.entities).keep_without_observers(groups[`#{g}.id`])
-    end
-    index = {}
-    (`#{snap}.faces || []`).each do |f|
-      id = `#{f}.id`
-      gid = `#{f}.group`
-      gid = nil if `#{gid} == null`
-      target = gid && groups[gid] ? groups[gid].entities : model.entities
-      outer = (`#{f}.outer || []`).map { |p| Geom::Point3d.new(`#{p}[0]` * in_, `#{p}[1]` * in_, `#{p}[2]` * in_) }
-      next if outer.length < 3
-      nrm = `#{f}.normal`
-      face = Sketchup::Face.new(id.to_s, outer, Geom::Vector3d.new(`#{nrm}[0]`, `#{nrm}[1]`, `#{nrm}[2]`))
-      face.instance_variable_set(:@real, true)
-      face.instance_variable_set(:@material, `#{f}.material`)
-      inner = (`#{f}.inner || []`).map { |h| h.map { |p| Geom::Point3d.new(`#{p}[0]` * in_, `#{p}[1]` * in_, `#{p}[2]` * in_) } }
-      face.instance_variable_set(:@inner, inner)
-      vs = outer.map { |p| verts[SC.key(p)] ||= Sketchup::Vertex.new(p) }
-      es = outer.each_index.map do |i|
-        a = vs[i]
-        b = vs[(i + 1) % vs.length]
-        k = [SC.key(a.position), SC.key(b.position)].sort.join("|")
-        e = (edges[k] ||= Sketchup::Edge.new(nil, a.position, b.position).tap { |x| x.link(a, b); etarget[x] = target })
-        e.add_face(face)
-        e
-      end
-      face.link(vs, es)
-      index[id] = face
-      target.keep_without_observers(face)
-    end
-    edges.each_value { |e| etarget[e].keep_without_observers(e) }
-    @snapshot_faces = index
-    @snapshot_groups = groups
-    sel = `globalThis.__selection || []`
-    items = sel.map do |s|
-      id = `#{s}.id`
-      index[id] || groups[id] || Sketchup::Selected.new(id, `#{s}.name || ""`, `#{s}.kind`)
-    end
-    model.selection.replace_silently(items)
-  end
 
   # the model changed while a tool was in use: read it again. What the script made is in it now as the model's own;
   # the selection stays what it was.
@@ -138,7 +86,6 @@ module SC
     model = Sketchup.active_model
     picked = model.selection.to_a.dup
     `globalThis.__model = #{snap}; globalThis.__selection = []`
-    model.entities.forget
     SC.seed_model(model)
     model.selection.replace_silently(picked.map { |e| e.real_id ? entity_by_id(e.real_id) : e }.compact)
   end
@@ -192,7 +139,6 @@ module SC
   def self.status=(t); @status = t; `globalThis.__status = #{t.to_s}`; end
 
   def self.view; @view ||= Sketchup::View.new; end
-  def self.entity_by_id(i); (@snapshot_faces && @snapshot_faces[i]) || (@snapshot_groups && @snapshot_groups[i]); end
   def self.tool; @tool; end
   def self.tool?; !@tool.nil?; end
   def self.tool=(t); @tool = t; end
@@ -239,7 +185,7 @@ module SC
       when "resume" then tl.resume(v) if tl && tl.respond_to?(:resume)
       when "selection"
         ids = (`#{ev}.ids` || [])
-        items = ids.map { |i| @snapshot_faces && @snapshot_faces[i] || @snapshot_groups && @snapshot_groups[i] || Sketchup::Selected.new(i, "", "face") }
+        items = ids.map { |i| entity_by_id(i) || Sketchup::Selected.new(i, "", "face") }
         Sketchup.active_model.selection.replace(items)
       when "dialog"
         d = dialogs[`#{ev}.id`.to_i]
@@ -354,13 +300,10 @@ module Sketchup
     def edges; (@edges ||= []); end
     def faces; edges.flat_map(&:faces).uniq; end
     def link_edge(e); (@edges ||= []) << e unless (@edges ||= []).include?(e); end
-    def ==(o); o.is_a?(Vertex) && position == o.position; end
   end
 
   class Edge
-    def link(a, b); @verts = [a, b]; a.link_edge(self); b.link_edge(self); end
     def add_face(f); (@faces ||= []) << f unless (@faces ||= []).include?(f); end
-    def faces; @faces ||= []; end
     def start; @verts ? @verts[0] : Vertex.new(@points[0]); end
     def end; @verts ? @verts[1] : Vertex.new(@points[1]); end
     def all_connected; Sketchup.connected_to(self); end
@@ -372,22 +315,12 @@ module Sketchup
     def common_face(o); (faces & o.faces).first; end
     def reversed_in?(f); false; end
     def typename; "Edge"; end
-    def erase!; SC.unsupported("Edge#erase! (an edge of existing geometry)") unless @ref; super; end
   end
 
   class Face
-    def link(vs, es); @vert_objs = vs; @edge_objs = es; end
-    def vertices; @vert_objs || @outer.map { |p| Vertex.new(p) }; end
-    def edges; @edge_objs || (0...@outer.length).map { |i| Edge.new(nil, @outer[i], @outer[(i + 1) % @outer.length]) }; end
-    def loops; [LoopOf.new(self, edges, vertices)] + (@inner || []).map { |h| LoopOf.new(self, [], h.map { |p| Vertex.new(p) }) }; end
     def outer_loop; loops[0]; end
     def typename; "Face"; end
-    def parent; Sketchup.active_model; end
     def all_connected; Sketchup.connected_to(self); end
-    def classify_point(p)
-      a = Geom::Point3d.new(p)
-      Geom.point_in_polygon_2D(a, @outer) ? 1 : 16
-    end
     # sweep this face along a path of edges / a curve / points (Follow Me)
     def followme(*path)
       pts = SC.path_points(path)
@@ -400,7 +333,6 @@ module Sketchup
   class LoopOf
     attr_reader :face, :edges, :vertices
     def initialize(face, edges, vertices); @face = face; @edges = edges; @vertices = vertices; end
-    def outer?; @face.outer.length == @vertices.length && @face.vertices.zip(@vertices).all? { |a, b| a.equal?(b) || a.position == b.position }; end
     def edgeuses; @edges; end
   end
 
@@ -511,8 +443,6 @@ module Sketchup
      ComponentObserver].each { |n| const_set(n, Class.new) unless const_defined?(n) }
 
   class Entity
-    # the model's own id, for what was in it (nil for what this script made)
-    def real_id; @real ? @ref.to_i : nil; end
     # the model is read again after a change, so the same face can be two objects: they are the same entity
     def ==(o); equal?(o) || (!real_id.nil? && o.is_a?(Entity) && o.real_id == real_id); end
     def eql?(o); self == o; end
@@ -527,7 +457,6 @@ module Sketchup
     def add_observer(o); observers << o; true; end
     def remove_observer(o); observers.delete(o); true; end
     alias keep_without_observers keep
-    def forget; @items = []; end
     def keep(e)
       keep_without_observers(e)
       SC.notify(observers, :onElementAdded, self, e)
@@ -1046,6 +975,8 @@ end
 
 module Win32; end
 
+ENV["TMPDIR"] ||= "/tmp" if defined?(ENV)
+
 # the parts of Set that Opal's lacks
 class Set
   def &(o); self.class.new(to_a.select { |x| o.include?(x) }); end unless method_defined?(:&)
@@ -1072,3 +1003,45 @@ class SCConsole
   def flush; self; end
 end
 SKETCHUP_CONSOLE = SCConsole.new
+
+# The only files a script can see are its own Ruby files, by name; nothing on the disk.
+module SC
+  def self.files; `Object.keys(Opal.modules)`.map { |m| "/#{m.sub(/\A\/+/, '')}.rb" }; end
+  def self.plain_path(path); "/" + path.to_s.sub(/\A(\.?\/)+/, ""); end
+end
+
+class Dir
+  def self.glob(pattern, *_)
+    list = pattern.is_a?(Array) ? pattern : [pattern]
+    list.flat_map do |pat|
+      re = SC.plain_path(pat).gsub(/\{([^}]*)\}|\*\*\/|\*|\?|[.+^$()|\[\]\\]/) do |t|
+        if t.start_with?("{") then "(?:#{t[1..-2].split(',').join('|')})"
+        elsif t == "**/" then "(?:.*/)?"
+        elsif t == "*" then "[^/]*"
+        elsif t == "?" then "[^/]"
+        else "\\" + t
+        end
+      end
+      r = Regexp.new("^" + re + "$", Regexp::IGNORECASE)
+      SC.files.select { |f| f =~ r }
+    end.sort
+  end
+  def self.[](*pats); glob(pats); end
+  def self.exist?(path); File.directory?(path); end
+  def self.entries(path); (glob(File.join(path, "*")).map { |f| File.basename(f) }); end
+end
+
+class File
+  class << self
+    def file?(path); p = SC.plain_path(path).downcase; SC.files.any? { |f| f.downcase == p }; end
+    def directory?(path); p = SC.plain_path(path).downcase.chomp("/") + "/"; SC.files.any? { |f| f.downcase.start_with?(p) }; end
+    def exist?(path); file?(path) || directory?(path); end
+    alias readable? exist?
+    def writable?(_); false; end
+    def read(path, *_); SC.unsupported("File.read (#{File.basename(path.to_s)}: a script can't read files)"); end
+    def open(path, *_); SC.unsupported("File.open (#{File.basename(path.to_s)}: a script can't open files)"); end
+    alias write open
+    alias readlines read
+    alias delete open
+  end
+end
