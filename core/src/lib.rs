@@ -26,6 +26,7 @@ pub mod cloud;
 pub mod commands;
 pub mod components;
 pub mod deadline;
+mod denoise;
 pub mod deform;
 pub mod csg;
 pub mod drafting;

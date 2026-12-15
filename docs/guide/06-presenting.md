@@ -117,7 +117,8 @@ model on a suburban lot, a city block, a park, a desert or a waterfront.
 watch. Pick a quality (**Preview**, **Good** or **Final**), place the sun (for this view, by hand, or the real sun at
 a date and time), and **More settings** has size (HD, 4K, square, portrait,
 custom), exposure, sunlight, sky light, sun color, light bounces, a plain
-background color and the ground. **Finish** in the right panel sets each
+background color and the ground. **Remove grain** (on at first) clears the speckles with a trained denoiser, on this
+computer and offline, so a **Preview** is often all you need. **Finish** in the right panel sets each
 material: matte, satin, gloss, metal, glass, glow.
 
 ### PBR sets: roughness, metalness and normal maps

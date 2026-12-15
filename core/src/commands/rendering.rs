@@ -217,7 +217,7 @@ impl Engine {
     fn run_rendering_model(&mut self, cmd: Command) -> Result<Value> {
         let m: &mut Model = active_model!(self);
         Ok(match cmd {
-            Command::Photoreal { out, samples, bounces, mut sun_azimuth, mut sun_altitude, sun_strength, denoise, exposure, sky_strength, background, ground, ground_color, warmth, date, time, utc_offset, progressive, opts } => {
+            Command::Photoreal { out, samples, bounces, mut sun_azimuth, mut sun_altitude, sun_strength, denoise, exposure, sky_strength, background, ground, ground_color, warmth, date, time, utc_offset, progressive, last_pass, opts } => {
                 // laid out, the photoreal picture shows what the view shows (an owned copy: `self.pt` changes below)
                 let laid = self.display_override();
                 let model: &Model = laid.as_ref().unwrap_or(&self.model);
@@ -267,7 +267,7 @@ impl Engine {
                     // same picture as last time? keep adding to it
                     // switching to or from the laid-out parts changes the picture, though not the model
                     let key = format!("{}{}|{:?}|{:?}|{}|{}|{}|{}|{}", self.revision, self.laid_out.as_ref().map(|r| format!("L{:?}{:?}", r.ids, r.gap)).unwrap_or_default() + &format!("A{:?}", self.anim_at), po.camera.eye, po.camera.target, po.camera.fov, po.width, po.height, po.sun, po.bounces) + &format!("|{}|{}|{}|{:?}|{}|{:?}|{}", po.sun_strength, po.exposure, po.sky_strength, po.background, po.ground, po.ground_color, po.warmth);
-                    let (p, img) = crate::pt::progressive(self.pt.take(), key, model, &po);
+                    let (p, img) = crate::pt::progressive(self.pt.take(), key, model, &po, last_pass);
                     spp = p.spp;
                     self.pt = Some(p);
                     img

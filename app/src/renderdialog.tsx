@@ -335,8 +335,10 @@ export function RenderDialog({ camera, aspect, name, anim, hdri, run, onClose, o
     const goal = (more && progress ? progress.done : 0) + preset.samples;
     let per = 1;
     let base = -1;
+    /** samples of this go so far */
+    let made = more && progress ? progress.done : 0;
     while (!stopRef.current) {
-      const r = await exec({ cmd: "photoreal", width: w, height: h, samples: per, progressive: true, camera: cam.current, ...sun, ...look });
+      const r = await exec({ cmd: "photoreal", width: w, height: h, samples: per, progressive: true, last_pass: made + per >= goal, camera: cam.current, ...sun, ...look });
       if (!r.ok) {
         onToast(r.error ?? t("render.failed"), true);
         break;
@@ -345,6 +347,7 @@ export function RenderDialog({ camera, aspect, name, anim, hdri, run, onClose, o
       // a fresh start or carrying on from an earlier render of the same view
       if (base < 0) base = more ? 0 : spp - per;
       const done = spp - base;
+      made = done;
       setImg(r.data as string);
       setSecs((performance.now() - t0) / 1000);
       setProgress({ done, goal });

@@ -1616,6 +1616,9 @@ pub enum Command {
         /// changing the camera, size, light or model starts over
         #[serde(default)]
         progressive: bool,
+        /// progressive: false when more passes follow, so the grain is only taken out of this one if that is worth the wait
+        #[serde(default = "yes")]
+        last_pass: bool,
         #[serde(default = "pt_sun")]
         sun_strength: f32,
         #[serde(default = "yes")]
