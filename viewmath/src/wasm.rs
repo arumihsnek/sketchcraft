@@ -1,8 +1,10 @@
 //! What the window calls (app/src/viewmath.ts). The page owns the memory past `__heap_base`: it writes the numbers there,
 //! passes where they are, and reads the answer from the room it set aside. All numbers are f64, points three in a row.
 
+use crate::snap::{self, Ask, Edge, Guide, Hit, Plane, Ray, Recent, Scene, View};
 use crate::{curve, opening};
-use glam::DVec3;
+use core::ptr::{addr_of, addr_of_mut};
+use glam::{DMat4, DVec2, DVec3};
 
 /// The curve through `n` points at `pts` (cleaned in place) into `out`, which has room for `room` points. How many points
 /// it wrote; with too few points for a curve, how many cleaned ones there are at `pts`, as a negative number.
@@ -50,4 +52,205 @@ pub unsafe extern "C" fn opening(outer: *const DVec3, n: usize, given: *const DV
         }
         Err(opening::NoFit::Tall(_)) => 3,
     }
+}
+
+// ---- snapping ----
+// The scene is written once, and stays where it is until the next one; a move writes `Given` and reads `Found`.
+
+/// A missing point is not-a-number, a missing axis -1.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Given {
+    matrix: [f64; 16],
+    size: [f64; 2],
+    cursor: [f64; 2],
+    ray: [DVec3; 2],
+    origin: DVec3,
+    axes: [DVec3; 3],
+    ground: f64,
+    lock: f64,
+    anchor: DVec3,
+    plane: [DVec3; 2],
+    /// not-a-number: nothing under the cursor
+    distance: f64,
+    at: DVec3,
+    normal: DVec3,
+    sheet: [DVec3; 2],
+    /// 0: there is no scan's point, 1: ask, 2: there is one, at `scan`
+    scans: f64,
+    scan: DVec3,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Found {
+    kind: f64,
+    word: f64,
+    named: f64,
+    axis: f64,
+    axis2: f64,
+    face: f64,
+    p: DVec3,
+    normal: DVec3,
+    from: DVec3,
+    from2: DVec3,
+    along: DVec3,
+    edge: [DVec3; 2],
+}
+
+#[derive(Clone, Copy)]
+struct Parts {
+    edges: (*const Edge, usize),
+    guides: (*const Guide, usize),
+    centers: (*const DVec3, usize),
+    crossings: (*const DVec3, usize),
+}
+
+static mut GIVEN: Given = Given {
+    matrix: [0.0; 16],
+    size: [0.0; 2],
+    cursor: [0.0; 2],
+    ray: [DVec3::ZERO; 2],
+    origin: DVec3::ZERO,
+    axes: [DVec3::ZERO; 3],
+    ground: 0.0,
+    lock: 0.0,
+    anchor: DVec3::ZERO,
+    plane: [DVec3::ZERO; 2],
+    distance: 0.0,
+    at: DVec3::ZERO,
+    normal: DVec3::ZERO,
+    sheet: [DVec3::ZERO; 2],
+    scans: 0.0,
+    scan: DVec3::ZERO,
+};
+static mut FOUND: Found = Found {
+    kind: 0.0,
+    word: 0.0,
+    named: 0.0,
+    axis: 0.0,
+    axis2: 0.0,
+    face: 0.0,
+    p: DVec3::ZERO,
+    normal: DVec3::ZERO,
+    from: DVec3::ZERO,
+    from2: DVec3::ZERO,
+    along: DVec3::ZERO,
+    edge: [DVec3::ZERO; 2],
+};
+static mut PARTS: Parts = Parts { edges: (core::ptr::null(), 0), guides: (core::ptr::null(), 0), centers: (core::ptr::null(), 0), crossings: (core::ptr::null(), 0) };
+static mut RECENT: Recent = Recent::NONE;
+
+fn some(p: DVec3) -> Option<DVec3> {
+    (!p.x.is_nan()).then_some(p)
+}
+fn plane(p: [DVec3; 2]) -> Option<Plane> {
+    let [o, n] = p;
+    some(o).map(|o| Plane { o, n })
+}
+/// # Safety
+/// What `snap_scene` was given is still there.
+unsafe fn scene<'a>(origin: DVec3) -> Scene<'a> {
+    unsafe fn list<'a, T>((at, n): (*const T, usize)) -> &'a [T] {
+        if n == 0 {
+            &[]
+        } else {
+            std::slice::from_raw_parts(at, n)
+        }
+    }
+    let p = *addr_of!(PARTS);
+    Scene { edges: list(p.edges), guides: list(p.guides), centers: list(p.centers), crossings: list(p.crossings), origin }
+}
+fn view(g: &Given) -> View {
+    let [o, d] = g.ray;
+    View { m: DMat4::from_cols_array(&g.matrix), size: DVec2::from(g.size), cursor: DVec2::from(g.cursor), ray: Ray { o, d } }
+}
+
+/// Where the window writes [`Given`].
+#[no_mangle]
+pub extern "C" fn snap_given() -> *mut Given {
+    addr_of_mut!(GIVEN)
+}
+/// Where it reads [`Found`].
+#[no_mangle]
+pub extern "C" fn snap_found() -> *const Found {
+    addr_of!(FOUND)
+}
+
+/// The model to snap to: `edges` (six f32 each) and `guides` (point and way) stay where they are from now on, and so do the
+/// answers: the centers, written over `points` (the ends of the round curves' edges, `counts` says how many each curve has),
+/// and the guides' crossings at `out`, which has room for `room`. `Given`'s origin and axes are the drawing axes.
+///
+/// # Safety
+/// Each pointer holds as many as said, apart from each other, until the next call.
+#[no_mangle]
+pub unsafe extern "C" fn snap_scene(edges: *const Edge, n_edges: usize, guides: *const Guide, n_guides: usize, points: *mut DVec3, n_points: usize, counts: *const u32, n_counts: usize, out: *mut DVec3, room: usize) {
+    let g = *addr_of!(GIVEN);
+    let n_centers = snap::centers(std::slice::from_raw_parts_mut(points, n_points), std::slice::from_raw_parts(counts, n_counts));
+    *addr_of_mut!(PARTS) = Parts { edges: (edges, n_edges), guides: (guides, n_guides), centers: (points, n_centers), crossings: (out, 0) };
+    let s = scene(g.origin);
+    (*addr_of_mut!(PARTS)).crossings.1 = snap::crossings(s.guides, s.edges, g.origin, &g.axes, std::slice::from_raw_parts_mut(out, room));
+}
+
+/// How many crossings of guides the scene has (they are at `snap_scene`'s `out`).
+#[no_mangle]
+pub unsafe extern "C" fn snap_crossings() -> usize {
+    (*addr_of!(PARTS)).crossings.1
+}
+
+/// What the cursor means: 1, and it is at `snap_found`; 0: look for a scan's point and call again.
+#[no_mangle]
+pub unsafe extern "C" fn snap() -> u32 {
+    let g = *addr_of!(GIVEN);
+    let hit = (!g.distance.is_nan()).then(|| Hit { at: g.at, distance: g.distance, normal: some(g.normal), sheet: plane(g.sheet) });
+    let lock = (g.lock >= 0.0).then_some(g.lock as usize);
+    let ask = Ask { anchor: some(g.anchor), lock, plane: plane(g.plane), hit, ground: g.ground };
+    let scan = if g.scans == 1.0 { None } else { Some((g.scans == 2.0).then_some(g.scan)) };
+    let Some(s) = snap::infer(&view(&g), &scene(g.origin), &g.axes, &ask, scan, &mut *addr_of_mut!(RECENT)) else { return 0 };
+    let none = DVec3::NAN;
+    let axis = |a: Option<usize>| a.map_or(-1.0, |a| a as f64);
+    *addr_of_mut!(FOUND) = Found {
+        kind: s.kind as u8 as f64,
+        word: s.word as u8 as f64,
+        named: axis(s.named),
+        axis: axis(s.axis),
+        axis2: axis(s.axis2),
+        face: f64::from(u8::from(s.face)),
+        p: s.p,
+        normal: s.normal,
+        from: s.from.unwrap_or(none),
+        from2: s.from2.unwrap_or(none),
+        along: s.along.unwrap_or(none),
+        edge: s.edge.map_or([none; 2], |(a, b)| [a, b]),
+    };
+    1
+}
+
+/// Which of the scene's guides is under `Given`'s cursor, or -1. A guide line is drawn `half` metres each way.
+#[no_mangle]
+pub unsafe extern "C" fn snap_guide(half: f64) -> i32 {
+    let g = *addr_of!(GIVEN);
+    snap::guide_at(&view(&g), scene(g.origin).guides, half).map_or(-1, |i| i as i32)
+}
+
+/// Forget what the cursor rested on and the scene no longer has (`all`: everything).
+#[no_mangle]
+pub unsafe extern "C" fn snap_forget(all: u32) {
+    let recent = &mut *addr_of_mut!(RECENT);
+    if all != 0 {
+        *recent = Recent::NONE;
+    } else {
+        recent.prune(&scene((*addr_of!(GIVEN)).origin));
+    }
+}
+/// Whether anything is remembered.
+#[no_mangle]
+pub unsafe extern "C" fn snap_remembers() -> u32 {
+    u32::from(!(*addr_of!(RECENT)).is_empty())
+}
+
+/// How far along (dx, dy, dz) from (x, y, z) the line comes closest to the ray from (ox, oy, oz) along (rx, ry, rz).
+#[no_mangle]
+pub extern "C" fn closest(ox: f64, oy: f64, oz: f64, rx: f64, ry: f64, rz: f64, x: f64, y: f64, z: f64, dx: f64, dy: f64, dz: f64) -> f64 {
+    Ray { o: DVec3::new(ox, oy, oz), d: DVec3::new(rx, ry, rz) }.closest_at(DVec3::new(x, y, z), DVec3::new(dx, dy, dz))
 }

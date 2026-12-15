@@ -2,7 +2,8 @@
 // locks the cursor like an endpoint, ahead of riding either single line.
 import { beforeEach, describe, expect, it } from "vitest";
 import * as THREE from "three";
-import { forgetRecent, guideCrossings, infer, INTERSECTION_RADIUS, type InferEnv } from "../src/inference";
+import { AXES, forgetRecent, infer, type InferEnv } from "../src/inference";
+import { crossingsOf } from "../src/viewmath";
 import type { Scene } from "../src/engine";
 
 const W = 1000, H = 800;
@@ -26,6 +27,8 @@ function at(E: InferEnv, x: number, y: number, dx = 0, dy = 0) {
   const q = new THREE.Vector3(x, y, 0).project(E.camera);
   return { clientX: (q.x * 0.5 + 0.5) * W + dx, clientY: (-q.y * 0.5 + 0.5) * H + dy };
 }
+
+const guideCrossings = (s: Scene) => crossingsOf(s, [0, 0, 0], AXES.map((v) => v.toArray())).map(([x, y]) => ({ x, y }));
 
 describe("guide crossings (#732)", () => {
   beforeEach(() => forgetRecent());
@@ -52,7 +55,6 @@ describe("guide crossings (#732)", () => {
   });
 
   it("is as firm as an endpoint: the same radius, and the nearer of the two wins", () => {
-    expect(INTERSECTION_RADIUS).toBeGreaterThanOrEqual(12);
     const E = env([guideLine(1, [3, 0, 0], [0, 1, 0]), guideLine(2, [0, 3.2, 0], [1, 0, 0])], true);
     // the corner (2, 2) is an endpoint, the crossing (3, 3.2) is not near it
     expect(infer(E, at(E, 2, 2, 4, 4)).kind).toBe("endpoint");

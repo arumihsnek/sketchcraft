@@ -12,6 +12,15 @@ interface Exports {
   __heap_base: WebAssembly.Global;
   spline(pts: number, n: number, closed: number, segments: number, out: number, room: number): number;
   opening(outer: number, n: number, given: number, out: number): number;
+  snap_given(): number;
+  snap_found(): number;
+  snap_scene(edges: number, nEdges: number, guides: number, nGuides: number, points: number, nPoints: number, counts: number, nCounts: number, out: number, room: number): void;
+  snap_crossings(): number;
+  snap(): number;
+  snap_guide(half: number): number;
+  snap_forget(all: number): void;
+  snap_remembers(): number;
+  closest(ox: number, oy: number, oz: number, rx: number, ry: number, rz: number, x: number, y: number, z: number, dx: number, dy: number, dz: number): number;
 }
 
 let wasm: Exports | null = null;
@@ -20,6 +29,8 @@ let wasm: Exports | null = null;
  *  same module as plain JavaScript, made from the same Rust; `plain` asks for that one (the tests). */
 export async function loadViewMath(plain = false): Promise<void> {
   if (wasm && !plain) return;
+  loaded = null;
+  kept = 0;
   if (!plain) {
     try {
       const bytes = Uint8Array.from(atob(VIEWMATH), (c) => c.charCodeAt(0));
@@ -34,12 +45,18 @@ export async function loadViewMath(plain = false): Promise<void> {
 
 const PAGE = 65536;
 const POINT = 24; // three f64
+/** the scene to snap to stays in the memory, below what a call writes: it takes this many bytes */
+let kept = 0;
 
+const start = (w: Exports) => Math.ceil((w.__heap_base.value as number) / 8) * 8;
+function grow(w: Exports, end: number) {
+  const short = end - w.memory.buffer.byteLength;
+  if (short > 0) w.memory.grow(Math.ceil(short / PAGE));
+}
 /** Room for `points` points: where it starts, and the memory as numbers (`at` says where a place is in them). */
 function room(w: Exports, points: number): { base: number; f64: Float64Array } {
-  const base = Math.ceil((w.__heap_base.value as number) / 8) * 8;
-  const short = base + points * POINT - w.memory.buffer.byteLength;
-  if (short > 0) w.memory.grow(Math.ceil(short / PAGE));
+  const base = start(w) + kept;
+  grow(w, base + points * POINT);
   return { base, f64: new Float64Array(w.memory.buffer) };
 }
 // (plain loops: `Array.from` and `set` here took longer than the maths)
@@ -102,3 +119,176 @@ export function openingSpot(kind: "door" | "window", outer: P3[], normal: P3, po
   if (said === 0) return { ok: true, corners: take(f64, out, 4) as [P3, P3, P3, P3] };
   return no(said === 1 ? "Hover the side of a wall" : said === 2 ? `Wider than this wall (${f64[out / 8].toFixed(2)} m)` : "Doesn't fit under the top of the wall");
 }
+
+// ---- snapping (viewmath/src/snap.rs) ----------------------------------------
+
+/** What there is to snap to: the parts of the engine's scene that count. */
+export interface SnapScene {
+  edges: ArrayLike<number>;
+  edgeList?: readonly { curve?: number | null; a: ArrayLike<number>; b: ArrayLike<number> }[];
+  guides?: readonly { p: ArrayLike<number>; dir: ArrayLike<number> | null }[];
+  axes?: readonly ArrayLike<number>[] | null;
+}
+/** most guide crossings kept for a scene (many edges under many guides must not make a move slow) */
+export const MAX_GUIDE_CROSSINGS = 2000;
+
+/** the scene that is in the memory now */
+let loaded: { scene: SnapScene; crossings: number } | null = null;
+
+/** Put a scene in the memory, unless it is there. `origin` and `axes` are the drawing axes, for the guides' crossings. */
+function load(w: Exports, s: SnapScene, origin: ArrayLike<number>, axes: readonly ArrayLike<number>[]) {
+  if (loaded?.scene === s) return;
+  const guides = s.guides ?? [];
+  const curves = new Map<number, ArrayLike<number>[]>();
+  for (const e of s.edgeList ?? []) {
+    if (e.curve == null) continue;
+    const pts = curves.get(e.curve);
+    if (pts) pts.push(e.a, e.b);
+    else curves.set(e.curve, [e.a, e.b]);
+  }
+  let points = 0;
+  for (const c of curves.values()) points += c.length;
+  const crossings = guides.some((g) => g.dir) ? MAX_GUIDE_CROSSINGS : 0;
+  const nEdges = Math.floor(s.edges.length / 6);
+  const edgesAt = start(w);
+  const guidesAt = edgesAt + nEdges * 24;
+  const pointsAt = guidesAt + guides.length * 2 * POINT;
+  const crossingsAt = pointsAt + points * POINT;
+  const countsAt = crossingsAt + crossings * POINT; // only needed here, so a call may write over it
+  grow(w, countsAt + curves.size * 4);
+  new Float32Array(w.memory.buffer, edgesAt, nEdges * 6).set(s.edges.length === nEdges * 6 ? s.edges : Array.from(s.edges).slice(0, nEdges * 6));
+  const f64 = new Float64Array(w.memory.buffer);
+  put(f64, guidesAt, guides.flatMap((g) => [g.p, g.dir ?? [0, 0, 0]]));
+  const counts = new Uint32Array(w.memory.buffer, countsAt, curves.size);
+  let at = pointsAt, i = 0;
+  for (const c of curves.values()) {
+    put(f64, at, c);
+    at += c.length * POINT;
+    counts[i++] = c.length;
+  }
+  put(f64, w.snap_given() + GIVEN.origin * 8, [origin, ...axes]);
+  w.snap_scene(edgesAt, nEdges, guidesAt, guides.length, pointsAt, points, countsAt, curves.size, crossingsAt, crossings);
+  kept = countsAt - edgesAt;
+  loaded = { scene: s, crossings: crossingsAt };
+}
+
+// where things are in Given and Found (viewmath/src/wasm.rs), in numbers of 8 bytes
+const GIVEN = { matrix: 0, size: 16, cursor: 18, ray: 20, origin: 26, axes: 29, ground: 38, lock: 39, anchor: 40, plane: 43, distance: 49, at: 50, normal: 53, sheet: 56, scans: 62, scan: 63 };
+const FOUND = { kind: 0, word: 1, named: 2, axis: 3, axis2: 4, face: 5, p: 6, normal: 9, from: 12, from2: 15, along: 18, edge: 21 };
+
+/** The view and the cursor in it. `matrix` is the camera's projection times its view matrix. */
+export interface SnapView {
+  matrix: ArrayLike<number>;
+  size: [number, number];
+  cursor: [number, number];
+  ray: [P3, P3];
+  origin: ArrayLike<number>;
+  axes: readonly ArrayLike<number>[];
+}
+/** A plane: a point on it and its normal. */
+type PlaneAt = [ArrayLike<number>, ArrayLike<number>];
+export interface SnapAsk {
+  ground: number;
+  anchor?: ArrayLike<number> | null;
+  lock?: number | null;
+  plane?: PlaneAt | null;
+  hit?: { at: ArrayLike<number>; distance: number; normal: ArrayLike<number> | null; sheet: PlaneAt | null } | null;
+  /** the point of a scan under the cursor: only looked for when it is needed */
+  scan?: () => ArrayLike<number> | null;
+}
+export interface SnapFound {
+  kind: number;
+  word: number;
+  /** the axis the label names */
+  named: number | null;
+  axis: number | null;
+  axis2: number | null;
+  /** on the face under the cursor */
+  face: boolean;
+  p: P3;
+  normal: P3;
+  from: P3 | null;
+  from2: P3 | null;
+  along: P3 | null;
+  edge: [P3, P3] | null;
+}
+const NONE = [NaN, NaN, NaN];
+
+/** Write the view, with the scene in place: where Given starts, in numbers. */
+function look(w: Exports, s: SnapScene, v: SnapView): { f64: Float64Array; g: number } {
+  load(w, s, v.origin, v.axes);
+  const f64 = new Float64Array(w.memory.buffer);
+  const g = w.snap_given() / 8;
+  for (let i = 0; i < 16; i++) f64[g + i] = v.matrix[i];
+  f64[g + GIVEN.size] = v.size[0];
+  f64[g + GIVEN.size + 1] = v.size[1];
+  f64[g + GIVEN.cursor] = v.cursor[0];
+  f64[g + GIVEN.cursor + 1] = v.cursor[1];
+  put(f64, (g + GIVEN.ray) * 8, [v.ray[0], v.ray[1], v.origin, v.axes[0], v.axes[1], v.axes[2]]);
+  return { f64, g };
+}
+
+/** What the cursor means in the scene. It remembers what the cursor rested on, to line up with later. */
+export function snap(s: SnapScene, v: SnapView, ask: SnapAsk): SnapFound | null {
+  if (!wasm) return null;
+  const { f64, g } = look(wasm, s, v);
+  const { hit, plane } = ask;
+  f64[g + GIVEN.ground] = ask.ground;
+  f64[g + GIVEN.lock] = ask.lock ?? -1;
+  put(f64, (g + GIVEN.anchor) * 8, [ask.anchor ?? NONE, plane?.[0] ?? NONE, plane?.[1] ?? NONE]);
+  f64[g + GIVEN.distance] = hit ? hit.distance : NaN;
+  if (hit) put(f64, (g + GIVEN.at) * 8, [hit.at, hit.normal ?? NONE, hit.sheet?.[0] ?? NONE, hit.sheet?.[1] ?? NONE]);
+  f64[g + GIVEN.scans] = ask.scan ? 1 : 0;
+  if (!wasm.snap()) {
+    const q = ask.scan?.() ?? null;
+    f64[g + GIVEN.scans] = q ? 2 : 0;
+    if (q) put(f64, (g + GIVEN.scan) * 8, [q]);
+    wasm.snap();
+  }
+  const o = wasm.snap_found() / 8;
+  const point = (i: number): P3 => [f64[o + i], f64[o + i + 1], f64[o + i + 2]];
+  const maybe = (i: number) => (Number.isNaN(f64[o + i]) ? null : point(i));
+  const axis = (i: number) => (f64[o + i] < 0 ? null : f64[o + i]);
+  const edge = maybe(FOUND.edge);
+  return {
+    kind: f64[o + FOUND.kind],
+    word: f64[o + FOUND.word],
+    named: axis(FOUND.named),
+    axis: axis(FOUND.axis),
+    axis2: axis(FOUND.axis2),
+    face: f64[o + FOUND.face] === 1,
+    p: point(FOUND.p),
+    normal: point(FOUND.normal),
+    from: maybe(FOUND.from),
+    from2: maybe(FOUND.from2),
+    along: maybe(FOUND.along),
+    edge: edge && [edge, point(FOUND.edge + 3)],
+  };
+}
+
+/** Which of the scene's guides is under the cursor, or -1. `half`: how far each way a guide line is drawn (m). */
+export function guideUnder(s: SnapScene, v: SnapView, half: number): number {
+  if (!wasm) return -1;
+  look(wasm, s, v);
+  return wasm.snap_guide(half);
+}
+
+/** The points where the scene's guide lines cross each other, an edge or a drawing axis (#732). */
+export function crossingsOf(s: SnapScene, origin: ArrayLike<number>, axes: readonly ArrayLike<number>[]): P3[] {
+  if (!wasm) return [];
+  load(wasm, s, origin, axes);
+  return take(new Float64Array(wasm.memory.buffer), loaded!.crossings, wasm.snap_crossings());
+}
+
+/** Forget every point and edge the cursor rested on, or (given a scene) those it no longer has. */
+export function forgetRested(s?: SnapScene, origin?: ArrayLike<number>, axes?: readonly ArrayLike<number>[]) {
+  if (!wasm?.snap_remembers()) return;
+  if (s && origin && axes) load(wasm, s, origin, axes);
+  wasm.snap_forget(s ? 0 : 1);
+}
+
+/** How far along `d` from `o` that line comes closest to the ray (`ro`, `rd`). */
+export function closestAlong(ro: XYZ, rd: XYZ, o: XYZ, d: XYZ): number {
+  return wasm ? wasm.closest(ro.x, ro.y, ro.z, rd.x, rd.y, rd.z, o.x, o.y, o.z, d.x, d.y, d.z) : 0;
+}
+interface XYZ { x: number; y: number; z: number }

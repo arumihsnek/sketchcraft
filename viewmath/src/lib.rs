@@ -8,5 +8,6 @@
 
 pub mod curve;
 pub mod opening;
+pub mod snap;
 #[cfg(target_arch = "wasm32")]
 mod wasm;
