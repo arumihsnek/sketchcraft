@@ -3819,14 +3819,6 @@ impl Model {
         format!("placements {}, components {}, everything else {}", mb(places), mb(comps), mb(all.saturating_sub(places + comps)))
     }
 
-    /// Bytes of bulk data the model holds: texture images, photos on views, scan points (components' own too).
-    pub fn bulk_bytes(&self) -> usize {
-        let tex: usize = self.materials.values().map(|m| m.texture.as_ref().map_or(0, |t| t.data.len())).sum();
-        let photos: usize = self.views.iter().map(|v| v.photo.as_ref().map_or(0, String::len)).sum();
-        let clouds: usize = self.clouds.values().map(|c| 4 * c.points.len() + c.colors.len()).sum();
-        tex + photos + clouds + self.definitions.values().map(|d| d.model.bulk_bytes()).sum::<usize>()
-    }
-
     /// Bytes of names, notes and other free text the model holds (counted
     /// toward the undo budget and capped so they can't be used to exhaust memory).
     pub fn text_bytes(&self) -> usize {
