@@ -132,6 +132,7 @@ export default {
   "mouse.middle": "Przeciągnięcie środkowym",
   "mouse.shiftMiddle": "Shift + przeciągnięcie środkowym",
   "mouse.right": "Przeciągnięcie prawym (kliknięcie prawym otwiera menu)",
+  "mouse.penBarrel": "Przeciąganie bocznym przyciskiem pióra",
   "mouse.drag.orbit": "Obracanie",
   "mouse.drag.pan": "Przesuwanie",
   "mouse.drag.none": "Nic",

@@ -132,6 +132,7 @@ export default {
   "mouse.middle": "Trascinare col pulsante centrale",
   "mouse.shiftMiddle": "Maiusc + trascinare col pulsante centrale",
   "mouse.right": "Trascinare col pulsante destro (il clic destro apre il menu)",
+  "mouse.penBarrel": "Trascinare con il pulsante laterale della penna",
   "mouse.drag.orbit": "Orbita",
   "mouse.drag.pan": "Sposta",
   "mouse.drag.none": "Niente",

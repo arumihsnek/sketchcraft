@@ -13,7 +13,7 @@ import * as THREE from "three";
 import type { Nav } from "./spacemouse";
 import { isRotateState, orbitPivotEnabled, pivotShift } from "./viewport/pivot";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { TouchGestures, touchMapping } from "./touch";
+import { contactButton, refreshOnContact, touchMapping, ViewportPointers } from "./touch";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
@@ -77,7 +77,7 @@ import type { Tool, BuildSettings, FaceStyle, Backdrop, Styles, Cam, ViewportApi
 import { stairRailingFields } from "./assemblies";
 import { newWheelMemory, wheelKind } from "./viewport/wheel";
 import { readWheelSeen, WHEEL_SEEN_KEY } from "./viewport/wheelpref";
-import { buttonAction, defaultPrefs, dragFor, HINT_KEY, shouldShowHint, touchOnly, wheelGesture } from "./viewport/mouseprefs";
+import { defaultPrefs, pointerDrag, HINT_KEY, shouldShowHint, touchOnly, wheelGesture } from "./viewport/mouseprefs";
 import { areaText, dragLabel, fillRects, gridStep, groundCorners, modeLabel, roomLabel, roomMode, roomModeKey, snapRoomPoint, type Rect, type RoomMode, type RoomSnap } from "./viewport/rooms";
 
 /** The most copies one array may make (x / * / /): a typed slip (x2000) must not tie the model up for minutes */
@@ -166,7 +166,7 @@ export default function Viewport(props: Props) {
   const planWatch = useRef<{ phase: "armed" | "on"; at: number } | null>(null);
   /** How many quick presses in a row (1 single, 2 double, 3 triple) and the last press */
   const clicks = useRef(1);
-  const lastDown = useRef<{ t: number; x: number; y: number; button: number } | null>(null);
+  const lastDown = useRef<{ t: number; x: number; y: number; button: number; pointerType: string } | null>(null);
   live.current = props.styles.live ? { ...props, styles } : props;
 
   const t = useRef<{
@@ -175,6 +175,7 @@ export default function Viewport(props: Props) {
     ortho: THREE.OrthographicCamera;
     camera: THREE.PerspectiveCamera | THREE.OrthographicCamera;
     controls: OrbitControls;
+    pointers: ViewportPointers;
     world: THREE.Scene;
     sun: THREE.DirectionalLight;
     model: THREE.Group;
@@ -272,7 +273,7 @@ export default function Viewport(props: Props) {
     segs: { circle: number; polygon: number; spline: number; loop: number; loopT: number | null };
     /** Insert Loop: the strip under the cursor (its ring of edges, in order) */
     loopRing: { edge: number; ring: number[]; closed: boolean } | null;
-    rightDown: { x: number; y: number; t: number; held: boolean } | null;
+    rightDown: { x: number; y: number; t: number; held: boolean; travel: number } | null;
     /** when our context menu last opened, and when a right-drag pan last ended (performance.now) */
     menuAt: number;
     panAt: number;
@@ -329,6 +330,7 @@ export default function Viewport(props: Props) {
     const ortho = new THREE.OrthographicCamera(-10, 10, 10, -10, -10000, 10000);
     ortho.up.set(0, 0, 1);
     const controls = new OrbitControls(persp, renderer.domElement);
+    const pointers = new ViewportPointers();
     // the glide after an orbit or pan: Camera > Smooth Camera (#251)
     controls.enableDamping = glideOn();
     controls.dampingFactor = 0.14;
@@ -346,7 +348,7 @@ export default function Viewport(props: Props) {
     // scroll zooms the pane it's over. Not on hover: the way up to the view bar crosses the top panes, and the view
     // you then picked went to whichever one the pointer passed last
     const paneUnder = (e: PointerEvent | WheelEvent) => {
-      if (!quad.current.on) return;
+      if (!quad.current.on || ("pointerType" in e && pointers.other(e))) return;
       // mid-operation (a line started in Top), the pane under the pointer follows it, so it can be finished in Front
       if (e.type === "pointermove" && !(st.current.op && !(e as PointerEvent).buttons)) return;
       const r = renderer.domElement.getBoundingClientRect();
@@ -372,7 +374,7 @@ export default function Viewport(props: Props) {
     let pivotTimer = 0;
     let lastQuat = new THREE.Quaternion();
     let lastDown = { x: 0, y: 0 };
-    window.addEventListener("pointerdown", (e) => (lastDown = { x: e.clientX, y: e.clientY }), true);
+    renderer.domElement.addEventListener("pointerdown", (e) => (lastDown = { x: e.clientX, y: e.clientY }), true);
 
     // What a wheel event does (zoom, orbit or pan) comes from Mouse & trackpad settings (viewport/mouseprefs.ts, #402):
     // by default a mouse wheel zooms, a trackpad swipe orbits (Shift pans) and a pinch zooms, toward the cursor.
@@ -457,24 +459,9 @@ export default function Viewport(props: Props) {
       syncPerspectiveNear(T.camera.position.distanceTo(T.controls.target));
     };
     renderer.domElement.addEventListener("wheel", wheel, { passive: false });
-    // the middle and right buttons do what Mouse & trackpad settings say, with or without Shift (#402)
-    renderer.domElement.addEventListener(
-      "pointerdown",
-      (e) => {
-        if (e.pointerType !== "mouse" || (e.button !== 1 && e.button !== 2)) return;
-        const prefs = live.current.mousePrefs;
-        if (!prefs) return;
-        const keyDown = e.shiftKey || e.ctrlKey || e.metaKey; // OrbitControls swaps rotate and pan while one is down
-        const m = dragFor(buttonAction(prefs, e.button, e.shiftKey), keyDown);
-        const to = m === "rotate" ? THREE.MOUSE.ROTATE : m === "pan" ? THREE.MOUSE.PAN : (null as unknown as THREE.MOUSE);
-        if (e.button === 1) controls.mouseButtons.MIDDLE = to;
-        else controls.mouseButtons.RIGHT = to;
-      },
-      true,
-    );
     // double-click the wheel (middle button): centre the view on the point clicked, keeping the angle (SketchUp)
     renderer.domElement.addEventListener("auxclick", (e) => {
-      if (e.button !== 1 || e.detail !== 2) return;
+      if (e.button !== 1 || e.detail !== 2 || ("pointerType" in e && e.pointerType === "pen")) return;
       const T = t.current;
       const q = T && pick({ clientX: e.clientX, clientY: e.clientY })?.point;
       if (!T || !q) return;
@@ -547,7 +534,7 @@ export default function Viewport(props: Props) {
     // only the model's own faces cast ambient occlusion
     for (const o of [overlay, preview, grips, settling, cage]) skipAO(o);
 
-    t.current = { renderer, persp, ortho, camera: persp, controls, world, sun, model, overlay, preview, grips, settling, cage, ground, sky, catcher, pickMesh: null, editMesh: null, groundZ: 0 };
+    t.current = { renderer, persp, ortho, camera: persp, controls, pointers, world, sun, model, overlay, preview, grips, settling, cage, ground, sky, catcher, pickMesh: null, editMesh: null, groundZ: 0 };
     const syncControlsNear = () => syncPerspectiveNear(t.current!.camera.position.distanceTo(controls.target));
     controls.addEventListener("change", syncControlsNear);
 
@@ -1738,7 +1725,7 @@ export default function Viewport(props: Props) {
       MIDDLE: THREE.MOUSE.ROTATE,
       RIGHT: THREE.MOUSE.PAN,
     };
-    // (a press of the middle or right button sets these again for the keys held and the settings: see "pointerdown" by the wheel handler)
+    // pointerDown below applies the device settings and modifiers before OrbitControls reads the button.
     T.controls.touches = touchMapping(live.current.tool, THREE.TOUCH) as typeof T.controls.touches;
   }
 
@@ -4108,9 +4095,9 @@ export default function Viewport(props: Props) {
   useEffect(() => {
     const T = t.current!;
     const el = T.renderer.domElement;
-    // touch: which events belong to a two-finger camera gesture (see touchDown below)
-    const gestures = new TouchGestures();
+    const { pointers } = T;
     const gestureEvents = new WeakSet<Event>();
+    let penDown: PointerEvent | null = null;
 
     const moveBox = ({ e, L, E, op }: MoveArgs<"box">) => {
       op.x1 = e.clientX;
@@ -4657,17 +4644,22 @@ export default function Viewport(props: Props) {
       const r = rect();
       L.onContext(clientX - r.left, clientY - r.top);
     };
-    /** The right button came up (or the system cancelled the press): a click opens the menu, a drag was a pan. */
+    const startRight = (e: PointerEvent) => {
+      st.current.rightDown = { x: e.clientX, y: e.clientY, t: performance.now(), held: true, travel: 0 };
+    };
+    /** A right click opens the menu; a drag belongs to the camera. */
     const finishRight = (e: { clientX: number; clientY: number }) => {
       const rd = st.current.rightDown;
       st.current.rightDown = null;
       if (!rd) return;
-      if (isRightClick(Math.hypot(e.clientX - rd.x, e.clientY - rd.y), performance.now() - rd.t)) openMenuAt(e.clientX, e.clientY);
+      if (isRightClick(Math.max(rd.travel, Math.hypot(e.clientX - rd.x, e.clientY - rd.y)), performance.now() - rd.t)) openMenuAt(e.clientX, e.clientY);
       else st.current.panAt = performance.now();
     };
     /** A contextmenu event the browser raised: ours if no pointer events handled it. */
     const contextEvent = (e: MouseEvent) => {
       e.preventDefault();
+      // A pen can raise contextmenu mid-stroke (even with a different pointerId). Only its release decides.
+      if (penDown || ("pointerType" in e && e.pointerType === "pen")) return;
       const rd = st.current.rightDown;
       const now = performance.now();
       const what = contextEventAction({ pressed: !!rd, sinceMenuMs: now - st.current.menuAt, sincePanMs: now - st.current.panAt });
@@ -5085,6 +5077,7 @@ export default function Viewport(props: Props) {
       const h = pick(e);
       if (!h?.face) return explainClosed(h, L);
       const r = await exec({ cmd: "wall_info", face: h.face.id, at: arr(h.point) });
+      if (gestureEvents.has(e)) return; // the pen was cancelled while waiting
       if (!r.ok) return L.onToast(r.error ?? tl("vp.cantPullWall"), true);
       const plan = r as unknown as WallPlan;
       st.current.op = { t: "wallpull", face: plan.face, plan, origin: h.point.clone(), n: V(plan.normal), d: 0, dragged: false };
@@ -5099,6 +5092,7 @@ export default function Viewport(props: Props) {
       const h = pick(e);
       if (h?.face) {
         const r = await exec({ cmd: "wall_info", face: h.face.id, at: arr(h.point) });
+        if (gestureEvents.has(e)) return; // cancellation isn't a click to place an opening
         if (r.ok) {
           const plan = r as unknown as WallPlan;
           if (!st.current.press) return void (await placeOpening(plan, h.point)); // already let go: it was a click
@@ -5533,15 +5527,15 @@ export default function Viewport(props: Props) {
 
     const down = async (e: PointerEvent) => {
       if (gestureEvents.has(e)) return;
-      // a finger has no hover: it lands where it clicks, so the tools first see it arrive there (as a mouse would
-      // have moved there), then the press. Without this a rectangle's second tap used the first tap's place.
-      if (e.pointerType === "touch") move(e);
+      // Fingers and some pens do not deliver hover before a tap. Refresh the tool's
+      // inference at the actual contact point, not at a stale mouse/pen position.
+      if (refreshOnContact(e)) move(e);
       const L = live.current;
       // PointerEvent.detail is 0 in Chromium (and WebView2), so count clicks here: the same place, quickly
       const now = e.timeStamp;
       const prev = lastDown.current;
-      clicks.current = prev && e.button === prev.button && now - prev.t < 450 && Math.hypot(e.clientX - prev.x, e.clientY - prev.y) < 6 ? clicks.current + 1 : 1;
-      lastDown.current = { t: now, x: e.clientX, y: e.clientY, button: e.button };
+      clicks.current = prev && e.pointerType === prev.pointerType && e.button === prev.button && now - prev.t < 450 && Math.hypot(e.clientX - prev.x, e.clientY - prev.y) < 6 ? clicks.current + 1 : 1;
+      lastDown.current = { t: now, x: e.clientX, y: e.clientY, button: e.button, pointerType: e.pointerType };
       const sp = st.current.solidPick;
       if (sp && e.button === 0 && !st.current.space) {
         // Solid Tools (SketchUp): click one solid, then the other
@@ -5596,10 +5590,7 @@ export default function Viewport(props: Props) {
         cageEd.current.pointerDown(e);
         return;
       }
-      if (e.button === 2) {
-        st.current.rightDown = { x: e.clientX, y: e.clientY, t: performance.now(), held: true };
-        return;
-      }
+      if (e.button === 2) return startRight(e);
       if (L.tool === "zoom" && e.button === 0) {
         st.current.zoomY = e.clientY;
         st.current.zoomAt = { clientX: e.clientX, clientY: e.clientY };
@@ -5993,22 +5984,93 @@ export default function Viewport(props: Props) {
       }
     };
 
-    const padCancel = (e: PointerEvent) => {
-      if (e.button === 2 || st.current.rightDown) finishRight(e);
+    const cancelPen = (press: PointerEvent) => {
+      gestureEvents.add(press);
+      lastDown.current = null;
+      st.current.rightDown = null;
+      st.current.panAt = performance.now(); // suppress a trailing contextmenu
+      if (contactButton(press) !== 0) return;
+      if (st.current.press?.fresh && st.current.op) cancel();
+      st.current.press = null;
+      st.current.pluginDown = false;
+      st.current.zoomY = null;
+      const c = camTool.current;
+      c.drag = null;
+      c.box?.remove();
+      c.box = null;
+      cageEd.current?.pointerCancel();
     };
-    // Touch: a second finger makes a camera gesture (TouchGestures). These run first (capture) and mark the
-    // gesture's events, which the tool's handlers skip; OrbitControls, on the same canvas, still gets them.
-    // Pinch zoom is OrbitControls' while a finger is down; the mouse wheel keeps our own handler above.
-    const touchDown = (e: PointerEvent) => {
-      t.current!.controls.enableZoom = e.pointerType === "touch";
-      if (gestures.down(e, st.current.op != null) === "gesture-start" && gestures.cancelsOperation()) cancel();
-      if (gestures.ignore(e)) gestureEvents.add(e);
+    // End the same contact in both the tool and OrbitControls. Normal capture loss *after* up is a no-op.
+    const interrupt = (e: PointerEvent) => {
+      if (!pointers.tracks(e)) return;
+      const { pointerId, pointerType, clientX, clientY } = e;
+      el.dispatchEvent(new PointerEvent("pointercancel", { pointerId, pointerType, clientX, clientY }));
     };
-    const touchMove = (e: PointerEvent) => { if (gestures.ignore(e)) gestureEvents.add(e); };
-    const touchUp = (e: PointerEvent) => {
-      if (gestures.ignore(e)) gestureEvents.add(e);
-      gestures.up(e);
-      if (e.pointerType === "touch" && !gestures.touching()) t.current!.controls.enableZoom = false;
+    // Capture before Three. A blocked contact goes to neither tools nor controls; two fingers still
+    // go to the controls, but the tools stop hearing them until both lift.
+    const pointerDown = (e: PointerEvent) => {
+      if (pointers.tracks(e)) interrupt(e); // a new press after a lost release
+      const button = contactButton(e);
+      if (e.pointerType === "pen" && button !== 0 && button !== 1 && button !== 2) return e.stopImmediatePropagation();
+      const start = pointers.down(e, st.current.op != null);
+      if (start === "blocked") return e.stopImmediatePropagation();
+      if (e.pointerType === "pen") {
+        penDown = e;
+        if (button !== 0) {
+          gestureEvents.add(e);
+          lastDown.current = null;
+          if (button === 2) startRight(e);
+        }
+      }
+      T.controls.enableZoom = pointers.touching();
+      if (start === "gesture-start") {
+        st.current.press = null;
+        if (pointers.cancelsOperation()) cancel();
+      }
+      if (pointers.ignore(e)) gestureEvents.add(e);
+      // Reset all three slots: the same button can mean something else on the next device.
+      setOrbitButtons();
+      const drag = pointerDrag(live.current.mousePrefs ?? defaultPrefs(live.current.wheelMode ?? "auto"), e);
+      if (!drag) return;
+      const slot = drag.button === 0 ? "LEFT" : drag.button === 1 ? "MIDDLE" : "RIGHT";
+      T.controls.mouseButtons[slot] = drag.action === "rotate" ? THREE.MOUSE.ROTATE : drag.action === "pan" ? THREE.MOUSE.PAN : (null as unknown as THREE.MOUSE);
+    };
+    const pointerMove = (e: PointerEvent) => {
+      if (!pointers.move(e)) return e.stopImmediatePropagation();
+      if (penDown && contactButton(penDown) !== 0) {
+        gestureEvents.add(e); // still a barrel drag even if the tip is now the only button down
+        const rd = st.current.rightDown;
+        if (rd) {
+          // Don't orbit on a shaky click, or open a menu if a drag comes back to its starting point.
+          rd.travel = Math.max(rd.travel, Math.hypot(e.clientX - rd.x, e.clientY - rd.y));
+          if (isRightClick(rd.travel, performance.now() - rd.t)) return e.stopImmediatePropagation();
+        }
+      } else if (penDown && (e.buttons & 6)) {
+        // A button added after tip-down is a move, not another press. Don't turn an edit into a drag or a click.
+        interrupt(e);
+        return e.stopImmediatePropagation();
+      }
+      if (pointers.ignore(e)) gestureEvents.add(e);
+    };
+    const pointerUp = (e: PointerEvent) => {
+      if (pointers.ignore(e)) gestureEvents.add(e);
+      if (!pointers.up(e)) return e.stopImmediatePropagation();
+      T.controls.enableZoom = pointers.touching();
+      if (penDown) {
+        const press = penDown;
+        penDown = null;
+        if (e.type === "pointercancel") cancelPen(press);
+        else if (contactButton(press) !== 0) {
+          gestureEvents.add(e);
+          if (st.current.rightDown) finishRight(e);
+        }
+      } else if (e.type === "pointercancel" && st.current.rightDown) finishRight(e); // touchpad fallback
+    };
+    // Three listens on document for *any* move/up during a drag. A finger lifting over a panel would
+    // make it restart a single-finger gesture with the pen's (missing) touch position. Filter in the
+    // bubble phase, after the panel has handled its input, before Three's dynamically added listeners.
+    const outside = (e: PointerEvent) => {
+      if (e.target !== el && (penDown || e.pointerType === "pen") && pointers.other(e)) e.stopImmediatePropagation();
     };
     const leave = () => {
       setHint(null);
@@ -6025,31 +6087,35 @@ export default function Viewport(props: Props) {
       const hit = pick(e)?.point ?? ray(e).intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), new THREE.Vector3());
       room.onCursor(hit ? [hit.x, hit.y, hit.z] : null);
     };
-    el.addEventListener("pointerdown", touchDown, true);
-    el.addEventListener("pointermove", touchMove, true);
-    el.addEventListener("pointerup", touchUp, true);
-    el.addEventListener("pointercancel", touchUp, true);
+    el.addEventListener("pointerdown", pointerDown, true);
+    el.addEventListener("pointermove", pointerMove, true);
+    el.addEventListener("pointerup", pointerUp, true);
+    el.addEventListener("pointercancel", pointerUp, true);
     el.addEventListener("pointermove", move);
     el.addEventListener("pointermove", shareCursor);
     el.addEventListener("pointerdown", down);
     el.addEventListener("pointerup", up);
     el.addEventListener("contextmenu", contextEvent);
-    el.addEventListener("pointercancel", padCancel);
+    el.addEventListener("lostpointercapture", interrupt);
     el.addEventListener("pointerleave", leave);
+    document.addEventListener("pointermove", outside);
+    document.addEventListener("pointerup", outside);
     window.addEventListener("keydown", key);
     window.addEventListener("keyup", key);
     return () => {
-      el.removeEventListener("pointerdown", touchDown, true);
-      el.removeEventListener("pointermove", touchMove, true);
-      el.removeEventListener("pointerup", touchUp, true);
-      el.removeEventListener("pointercancel", touchUp, true);
+      el.removeEventListener("pointerdown", pointerDown, true);
+      el.removeEventListener("pointermove", pointerMove, true);
+      el.removeEventListener("pointerup", pointerUp, true);
+      el.removeEventListener("pointercancel", pointerUp, true);
       el.removeEventListener("pointermove", move);
       el.removeEventListener("pointermove", shareCursor);
       el.removeEventListener("pointerdown", down);
       el.removeEventListener("pointerup", up);
       el.removeEventListener("contextmenu", contextEvent);
-      el.removeEventListener("pointercancel", padCancel);
+      el.removeEventListener("lostpointercapture", interrupt);
       el.removeEventListener("pointerleave", leave);
+      document.removeEventListener("pointermove", outside);
+      document.removeEventListener("pointerup", outside);
       window.removeEventListener("keydown", key);
       window.removeEventListener("keyup", key);
     };

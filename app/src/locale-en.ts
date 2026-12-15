@@ -131,6 +131,7 @@ export default {
   "mouse.middle": "Middle-drag",
   "mouse.shiftMiddle": "Shift + middle-drag",
   "mouse.right": "Right-drag (a right click opens the menu)",
+  "mouse.penBarrel": "Pen side-button drag",
   "mouse.drag.orbit": "Orbit",
   "mouse.drag.pan": "Pan",
   "mouse.drag.none": "Nothing",

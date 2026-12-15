@@ -132,6 +132,7 @@ export default {
   "mouse.middle": "가운데 버튼 드래그",
   "mouse.shiftMiddle": "Shift + 가운데 버튼 드래그",
   "mouse.right": "오른쪽 드래그 (오른쪽 클릭은 메뉴 열기)",
+  "mouse.penBarrel": "펜 측면 버튼으로 드래그",
   "mouse.drag.orbit": "궤도 회전",
   "mouse.drag.pan": "이동",
   "mouse.drag.none": "없음",

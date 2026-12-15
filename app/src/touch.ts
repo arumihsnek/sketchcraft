@@ -5,37 +5,52 @@
 
 type Pointer = Pick<PointerEvent, "pointerId" | "pointerType">;
 
-export class TouchGestures {
-  private fingers = new Set<number>();
+// OrbitControls counts every pointer it sees, but only records positions for touch. Mixing a pen and a
+// finger would start a pinch with a missing position. Only fingers may join a drag already in progress.
+export class ViewportPointers {
+  private active = new Set<number>();
+  private type = "";
   private gesture = false;
   /** was a tool operation already under way when the first finger landed? (then a gesture leaves it alone) */
   private opBefore = false;
 
-  /** A pointer went down. Returns "gesture-start" when this finger turns the touch into a camera gesture. */
-  down(e: Pointer, opInProgress: boolean): "gesture-start" | null {
-    if (e.pointerType !== "touch") return null;
-    if (this.fingers.size === 0) {
-      this.gesture = false;
+  down(e: Pointer, opInProgress: boolean): "blocked" | "gesture-start" | null {
+    if (this.active.size && !(this.touching() && e.pointerType === "touch")) return "blocked";
+    if (!this.active.size) {
+      this.type = e.pointerType;
       this.opBefore = opInProgress;
     }
-    this.fingers.add(e.pointerId);
-    if (this.fingers.size >= 2 && !this.gesture) {
+    this.active.add(e.pointerId);
+    if (this.active.size >= 2 && !this.gesture) {
       this.gesture = true;
       return "gesture-start";
     }
     return null;
   }
 
-  /** A pointer lifted or was cancelled. */
-  up(e: Pointer): void {
-    if (e.pointerType !== "touch") return;
-    this.fingers.delete(e.pointerId);
-    if (this.fingers.size === 0) this.gesture = false;
+  tracks(e: Pointer): boolean {
+    return this.type === e.pointerType && this.active.has(e.pointerId);
   }
 
-  /** Is any finger still down? */
+  other(e: Pointer): boolean {
+    return this.active.size > 0 && !this.tracks(e);
+  }
+
+  /** Hover is fine between drags. A rejected contact never takes over when the first one lifts. */
+  move(e: Pointer & Pick<PointerEvent, "buttons">): boolean {
+    return this.tracks(e) || (!this.active.size && !e.buttons && e.pointerType !== "touch");
+  }
+
+  /** A pointer lifted or was cancelled. Only deliver the release if we delivered the press. */
+  up(e: Pointer): boolean {
+    if (!this.tracks(e)) return false;
+    this.active.delete(e.pointerId);
+    if (!this.active.size) this.gesture = false;
+    return true;
+  }
+
   touching(): boolean {
-    return this.fingers.size > 0;
+    return this.type === "touch" && this.active.size > 0;
   }
 
   /** Should the tool ignore this pointer event? (true for every finger while a two-finger gesture lasts) */
@@ -55,4 +70,17 @@ export function touchMapping(tool: string, TOUCH: { ROTATE: number; PAN: number;
     ONE: tool === "orbit" ? TOUCH.ROTATE : tool === "pan" ? TOUCH.PAN : (null as unknown as number),
     TWO: TOUCH.DOLLY_ROTATE,
   };
+}
+
+/** A digitizer can report the tip as the changed button with a side button already held. */
+export function contactButton(e: Pick<PointerEvent, "pointerType" | "button" | "buttons">): number {
+  if (e.pointerType !== "pen" || e.button !== 0) return e.button;
+  if (e.buttons & 32) return 5; // eraser
+  if (e.buttons & 2) return 2;
+  return e.buttons & 4 ? 1 : 0;
+}
+
+/** A finger or pen tip can land without a preceding hover. */
+export function refreshOnContact(e: Pick<PointerEvent, "pointerType" | "button" | "buttons">): boolean {
+  return e.pointerType === "touch" || (e.pointerType === "pen" && contactButton(e) === 0);
 }

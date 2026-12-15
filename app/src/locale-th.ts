@@ -132,6 +132,7 @@ export default {
   "mouse.middle": "ลากปุ่มกลาง",
   "mouse.shiftMiddle": "Shift + ลากปุ่มกลาง",
   "mouse.right": "ลากปุ่มขวา (คลิกขวาจะเปิดเมนู)",
+  "mouse.penBarrel": "ลากด้วยปุ่มด้านข้างของปากกา",
   "mouse.drag.orbit": "หมุน",
   "mouse.drag.pan": "แพน",
   "mouse.drag.none": "ไม่ทำอะไร",

@@ -132,6 +132,7 @@ export default {
   "mouse.middle": "Kéo chuột giữa",
   "mouse.shiftMiddle": "Shift + kéo chuột giữa",
   "mouse.right": "Kéo chuột phải (nhấp chuột phải mở menu)",
+  "mouse.penBarrel": "Kéo bằng nút bên của bút",
   "mouse.drag.orbit": "Xoay",
   "mouse.drag.pan": "Kéo",
   "mouse.drag.none": "Không làm gì",

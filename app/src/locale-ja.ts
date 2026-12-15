@@ -132,6 +132,7 @@ export default {
   "mouse.middle": "中ボタンドラッグ",
   "mouse.shiftMiddle": "Shift + 中ボタンドラッグ",
   "mouse.right": "右ドラッグ（右クリックでメニュー）",
+  "mouse.penBarrel": "ペンのサイドボタンでドラッグ",
   "mouse.drag.orbit": "軌道",
   "mouse.drag.pan": "パン",
   "mouse.drag.none": "なし",

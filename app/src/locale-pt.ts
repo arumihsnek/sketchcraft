@@ -132,6 +132,7 @@ export default {
   "mouse.middle": "Arrastar com o botão do meio",
   "mouse.shiftMiddle": "Shift + arrastar com o botão do meio",
   "mouse.right": "Arrastar com o botão direito (o clique direito abre o menu)",
+  "mouse.penBarrel": "Arrastar com o botão lateral da caneta",
   "mouse.drag.orbit": "Órbita",
   "mouse.drag.pan": "Deslocar",
   "mouse.drag.none": "Nada",

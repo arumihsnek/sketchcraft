@@ -132,6 +132,7 @@ export default {
   "mouse.middle": "Glisser avec le bouton central",
   "mouse.shiftMiddle": "Maj + glisser avec le bouton central",
   "mouse.right": "Glisser avec le bouton droit (un clic droit ouvre le menu)",
+  "mouse.penBarrel": "Glisser avec le bouton latéral du stylet",
   "mouse.drag.orbit": "Pivoter",
   "mouse.drag.pan": "Déplacer",
   "mouse.drag.none": "Rien",

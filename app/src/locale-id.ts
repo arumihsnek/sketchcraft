@@ -132,6 +132,7 @@ export default {
   "mouse.middle": "Seret tombol tengah",
   "mouse.shiftMiddle": "Shift + seret tombol tengah",
   "mouse.right": "Seret kanan (klik kanan membuka menu)",
+  "mouse.penBarrel": "Seret dengan tombol samping pena",
   "mouse.drag.orbit": "Orbit",
   "mouse.drag.pan": "Geser",
   "mouse.drag.none": "Tidak ada",

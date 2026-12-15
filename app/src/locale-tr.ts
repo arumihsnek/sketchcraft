@@ -132,6 +132,7 @@ export default {
   "mouse.middle": "Orta düğmeyle sürükleme",
   "mouse.shiftMiddle": "Shift + orta düğmeyle sürükleme",
   "mouse.right": "Sağ düğmeyle sürükleme (sağ tık menüyü açar)",
+  "mouse.penBarrel": "Kalemin yan düğmesiyle sürükleme",
   "mouse.drag.orbit": "Yörünge",
   "mouse.drag.pan": "Kaydır",
   "mouse.drag.none": "Hiçbir şey",

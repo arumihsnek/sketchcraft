@@ -27,7 +27,7 @@ export function MouseDialog({ prefs, onChange, onClose }: { prefs: MousePrefs; o
       ))}
     </select>
   );
-  const dragRow = (key: "middle" | "shiftMiddle" | "right") => (
+  const dragRow = (key: "middle" | "shiftMiddle" | "right" | "penBarrel") => (
     <label className="field">
       <span>{t(`mouse.${key}`)}</span>
       <select value={prefs[key]} onChange={(e) => set({ [key]: e.target.value as DragAction })}>
@@ -97,6 +97,7 @@ export function MouseDialog({ prefs, onChange, onClose }: { prefs: MousePrefs; o
       {dragRow("middle")}
       {dragRow("shiftMiddle")}
       {dragRow("right")}
+      {dragRow("penBarrel")}
 
       <div className="section-title" style={{ marginTop: 10 }}>
         {t("mouse.zoom")}

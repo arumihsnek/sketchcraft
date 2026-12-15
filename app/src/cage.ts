@@ -374,6 +374,16 @@ export class CageEditor {
     }
   }
 
+  /** Discard a captured preview without submitting a cage edit. */
+  pointerCancel() {
+    this.band?.el.remove();
+    this.band = null;
+    if (!this.drag) return;
+    this.pts = this.drag.orig;
+    this.drag = null;
+    this.draw();
+  }
+
   async pointerUp(e: PointerEvent): Promise<boolean> {
     if (this.band) {
       const b = this.band;

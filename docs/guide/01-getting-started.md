@@ -92,6 +92,15 @@ fewer sit behind **+N more**; a double-click shows every tool, and another goes 
 Shift+swipe pans, pinch zooms. With a mouse, middle-drag orbits, right-drag
 pans, the wheel zooms. **⇧Z** fits everything in view.
 
+**With a pen**, tap with the tip to use the current tool. To move the view, hold the side button **before**
+touching down and drag. It orbits by default. Change **Pen side-button drag** to **Pan** or **Nothing** in
+**Window › Settings… › Mouse & trackpad…**. A side button reported as a right click still opens the menu
+without a drag. If the device reports a mouse instead of a pen, the mouse settings apply.
+
+Lift the pen before using two fingers to orbit or pinch to zoom. The first contact gets the view until it
+lifts. Pressing the side button during a tip stroke interrupts the drag rather than switching tools; it
+doesn't undo a click already made.
+
 **A 3D mouse (3Dconnexion SpaceMouse)** orbits, pans and zooms too, in the desktop app on macOS, Windows and Linux.
 Push or lift the cap to pan, push it away or pull it back to zoom, tilt it forward and back to orbit up and down, and
 twist it to turn the model around. The left button fits everything in view; the right button goes to the iso view.

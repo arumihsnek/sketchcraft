@@ -131,6 +131,7 @@ export default {
   "mouse.middle": "ກົດປຸ່ມກາງລາກ",
   "mouse.shiftMiddle": "Shift + ກົດປຸ່ມກາງລາກ",
   "mouse.right": "ກົດຂວາລາກ (ຄລິກຂວາເພື່ອເປີດເມນູ)",
+  "mouse.penBarrel": "ລາກດ້ວຍປຸ່ມຂ້າງປາກກາ",
   "mouse.drag.orbit": "ໝູນຮອບ",
   "mouse.drag.pan": "ເລື່ອນມຸມມອງ",
   "mouse.drag.none": "ບໍ່ເຮັດຫຍັງ",

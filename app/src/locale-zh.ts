@@ -132,6 +132,7 @@ export default {
   "mouse.middle": "中键拖动",
   "mouse.shiftMiddle": "Shift + 中键拖动",
   "mouse.right": "右键拖动（右键单击打开菜单）",
+  "mouse.penBarrel": "笔侧键拖动",
   "mouse.drag.orbit": "环绕",
   "mouse.drag.pan": "平移",
   "mouse.drag.none": "无",

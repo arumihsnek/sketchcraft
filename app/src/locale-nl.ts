@@ -132,6 +132,7 @@ export default {
   "mouse.middle": "Slepen met middelste knop",
   "mouse.shiftMiddle": "Shift + slepen met middelste knop",
   "mouse.right": "Slepen met rechts (rechtsklikken opent het menu)",
+  "mouse.penBarrel": "Slepen met de zijknop van de pen",
   "mouse.drag.orbit": "Draaien",
   "mouse.drag.pan": "Pannen",
   "mouse.drag.none": "Niets",

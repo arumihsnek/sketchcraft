@@ -132,6 +132,7 @@ export default {
   "mouse.middle": "Mittelklick-Ziehen",
   "mouse.shiftMiddle": "Umschalt + Mittelklick-Ziehen",
   "mouse.right": "Rechtsklick-Ziehen (ein Rechtsklick öffnet das Menü)",
+  "mouse.penBarrel": "Ziehen mit der Stiftseitentaste",
   "mouse.drag.orbit": "Drehen",
   "mouse.drag.pan": "Verschieben",
   "mouse.drag.none": "Nichts",

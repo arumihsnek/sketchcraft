@@ -3,6 +3,7 @@
 // Saved as one JSON value; the old View › Scroll wheel value (#232) is the `device` field and is still written
 // under its old key, so older builds and saved settings keep working.
 
+import { contactButton } from "../touch";
 import { WHEEL_MODES, type WheelKind, type WheelMode } from "./wheel";
 
 export type ScrollAction = "zoom" | "orbit" | "pan";
@@ -30,6 +31,8 @@ export interface MousePrefs {
   shiftMiddle: DragAction;
   /** a right-drag; a right click still opens the menu */
   right: DragAction;
+  /** a pen barrel-button drag; a short right click still opens the menu */
+  penBarrel: DragAction;
   /** 0.25 to 3, 1 is as it was */
   zoomSpeed: number;
   invertZoom: boolean;
@@ -51,6 +54,7 @@ const DEFAULTS: Omit<MousePrefs, "device"> = {
   middle: "orbit",
   shiftMiddle: "pan",
   right: "pan",
+  penBarrel: "orbit",
   zoomSpeed: 1,
   invertZoom: false,
   zoomToCursor: true,
@@ -102,7 +106,7 @@ function scrollSet(v: unknown, fallback: ScrollSet): ScrollSet {
 export function cleanPrefs(v: unknown, device: WheelMode = "auto"): MousePrefs {
   const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
   const d = DEFAULTS;
-  const drag = (k: "middle" | "shiftMiddle" | "right") => (DRAG.includes(o[k] as DragAction) ? (o[k] as DragAction) : d[k]);
+  const drag = (k: "middle" | "shiftMiddle" | "right" | "penBarrel") => (DRAG.includes(o[k] as DragAction) ? (o[k] as DragAction) : d[k]);
   const speed = typeof o.zoomSpeed === "number" && Number.isFinite(o.zoomSpeed) ? Math.min(SPEED_RANGE[1], Math.max(SPEED_RANGE[0], o.zoomSpeed)) : d.zoomSpeed;
   return {
     device: (WHEEL_MODES as readonly string[]).includes(o.device as string) ? (o.device as WheelMode) : device,
@@ -112,6 +116,7 @@ export function cleanPrefs(v: unknown, device: WheelMode = "auto"): MousePrefs {
     middle: drag("middle"),
     shiftMiddle: drag("shiftMiddle"),
     right: drag("right"),
+    penBarrel: drag("penBarrel"),
     zoomSpeed: speed,
     invertZoom: typeof o.invertZoom === "boolean" ? o.invertZoom : d.invertZoom,
     zoomToCursor: typeof o.zoomToCursor === "boolean" ? o.zoomToCursor : d.zoomToCursor,
@@ -206,6 +211,16 @@ export function dragFor(action: DragAction, keyDown: boolean): OrbitMouse {
 export function buttonAction(p: MousePrefs, button: 1 | 2, shift: boolean): DragAction {
   if (button === 2) return p.right;
   return shift ? p.shiftMiddle : p.middle;
+}
+
+/** Mouse and pen use OrbitControls' mouse path; touch has its own gestures. A pen's
+ * barrel button is normally reported as button 2, but some devices report middle. */
+export function pointerDrag(p: MousePrefs, e: Pick<PointerEvent, "pointerType" | "button" | "buttons" | "shiftKey" | "ctrlKey" | "metaKey">) {
+  const button = contactButton(e);
+  if ((e.pointerType !== "mouse" && e.pointerType !== "pen") || (button !== 1 && button !== 2)) return null;
+  const action = e.pointerType === "pen" ? p.penBarrel : buttonAction(p, button, e.shiftKey);
+  // Three reads the changed button, not the held buttons.
+  return { button: e.button, action: dragFor(action, e.shiftKey || e.ctrlKey || e.metaKey) };
 }
 
 // ------------------------------------------------------------------ the one-time hint

@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buttonAction,
+  pointerDrag,
   cleanPrefs,
   defaultPrefs,
   dragFor,
@@ -193,5 +194,39 @@ describe("mouse settings: the one-time hint", () => {
       return show;
     };
     expect([once(), once(), once()]).toEqual([true, false, false]);
+  });
+});
+
+describe("pen barrel buttons", () => {
+  const pointer = (pointerType: string, button: number, shiftKey = false) => ({ pointerType, button, buttons: 0, shiftKey, ctrlKey: false, metaKey: false });
+  it("orbits with a pen by default, without changing the mouse right-drag", () => {
+    const p = defaultPrefs();
+    expect(pointerDrag(p, pointer("pen", 2))).toEqual({ button: 2, action: "rotate" });
+    expect(pointerDrag(p, pointer("mouse", 2))).toEqual({ button: 2, action: "pan" });
+    expect(pointerDrag(p, pointer("pen", 1))).toEqual({ button: 1, action: "rotate" });
+  });
+  it("supports pan and no action, modifiers, and ignores touch and the pen tip or eraser", () => {
+    const p = { ...defaultPrefs(), penBarrel: "pan" as const };
+    expect(pointerDrag(p, pointer("pen", 2))).toEqual({ button: 2, action: "pan" });
+    expect(pointerDrag(p, pointer("pen", 2, true))).toEqual({ button: 2, action: "rotate" });
+    expect(pointerDrag({ ...p, penBarrel: "none" }, pointer("pen", 2))).toEqual({ button: 2, action: null });
+    expect(pointerDrag(p, pointer("touch", 2))).toBeNull();
+    expect(pointerDrag(p, pointer("pen", 0))).toBeNull();
+    expect(pointerDrag(p, pointer("pen", 5))).toBeNull();
+  });
+  it("maps the slot Three actually reads for a tip landing with the barrel held", () => {
+    const p = defaultPrefs();
+    expect(pointerDrag(p, { ...pointer("pen", 0), buttons: 3 })).toEqual({ button: 0, action: "rotate" });
+    expect(pointerDrag(p, { ...pointer("pen", 0), buttons: 5, ctrlKey: true })).toEqual({ button: 0, action: "pan" });
+    expect(pointerDrag(p, { ...pointer("mouse", 0), buttons: 3 })).toBeNull();
+  });
+  it("migrates older settings and persists only valid barrel actions", () => {
+    expect(cleanPrefs({ right: "none" }).penBarrel).toBe("orbit");
+    expect(cleanPrefs({ penBarrel: "invalid" }).penBarrel).toBe("orbit");
+    const s = store();
+    const p = { ...defaultPrefs(), penBarrel: "none" as const };
+    savePrefs(p, s.write);
+    expect(loadPrefs(s.read)).toEqual(p);
+    expect(presetOf(p)).toBeNull();
   });
 });

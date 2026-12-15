@@ -1,11 +1,11 @@
 import { expect, it } from "vitest";
-import { TouchGestures, touchMapping } from "../src/touch";
+import { ViewportPointers, touchMapping, refreshOnContact } from "../src/touch";
 
 const touch = (id: number) => ({ pointerId: id, pointerType: "touch" });
 const TOUCH = { ROTATE: 0, PAN: 1, DOLLY_PAN: 2, DOLLY_ROTATE: 3 };
 
 it("lets one finger use the tool, like the left mouse button", () => {
-  const g = new TouchGestures();
+  const g = new ViewportPointers();
   expect(g.down(touch(1), false)).toBe(null);
   expect(g.ignore(touch(1))).toBe(false);
   g.up(touch(1));
@@ -13,7 +13,7 @@ it("lets one finger use the tool, like the left mouse button", () => {
 });
 
 it("turns a second finger into a camera gesture until every finger lifts", () => {
-  const g = new TouchGestures();
+  const g = new ViewportPointers();
   g.down(touch(1), false);
   expect(g.down(touch(2), false)).toBe("gesture-start");
   expect(g.cancelsOperation()).toBe(true); // what the first finger started is dropped
@@ -27,24 +27,58 @@ it("turns a second finger into a camera gesture until every finger lifts", () =>
 });
 
 it("keeps an operation that was already under way when the gesture began", () => {
-  const g = new TouchGestures();
+  const g = new ViewportPointers();
   g.down(touch(1), true); // e.g. halfway through a line
   expect(g.down(touch(2), true)).toBe("gesture-start");
   expect(g.cancelsOperation()).toBe(false);
 });
 
-it("never treats the mouse or a pen as a gesture", () => {
-  const g = new TouchGestures();
-  const mouse = { pointerId: 1, pointerType: "mouse" };
-  const pen = { pointerId: 2, pointerType: "pen" };
-  expect(g.down(mouse, false)).toBe(null);
+const pen = { pointerId: 7, pointerType: "pen" };
+const mouse = { pointerId: 1, pointerType: "mouse" };
+
+it("keeps other contacts out of a drag, even if they outlast it", () => {
+  for (const other of [touch(2), mouse, { ...pen, pointerId: 8 }]) {
+    const g = new ViewportPointers();
+    expect(g.down(pen, false)).toBe(null);
+    expect(g.down(other, false)).toBe("blocked");
+    expect(g.touching()).toBe(false);
+    expect(g.tracks(pen)).toBe(true);
+    expect(g.other(other)).toBe(true);
+    expect(g.move({ ...other, buttons: 0 })).toBe(false);
+    expect(g.up(pen)).toBe(true);
+    expect(g.move({ ...other, buttons: 1 })).toBe(false);
+    expect(g.up(other)).toBe(false);
+    expect(g.other(other)).toBe(false);
+    expect(g.move({ ...mouse, buttons: 0 })).toBe(true); // hover again
+    expect(g.down(other, false)).toBe(null);
+  }
+});
+
+it("ignores a pen through the last finger of a pinch", () => {
+  const g = new ViewportPointers();
+  g.down(touch(1), false);
+  expect(g.down(pen, false)).toBe("blocked");
+  expect(g.down(touch(2), true)).toBe("gesture-start");
+  expect(g.up(pen)).toBe(false);
+  g.up(touch(1));
+  expect(g.down(pen, true)).toBe("blocked");
+  g.up(touch(2));
   expect(g.down(pen, false)).toBe(null);
-  expect(g.ignore(mouse)).toBe(false);
-  expect(g.touching()).toBe(false);
+  expect(g.ignore(pen)).toBe(false);
 });
 
 it("orbits and zooms with two fingers; one finger moves the camera only with Orbit or Pan", () => {
   expect(touchMapping("line", TOUCH)).toEqual({ ONE: null, TWO: TOUCH.DOLLY_ROTATE });
   expect(touchMapping("orbit", TOUCH).ONE).toBe(TOUCH.ROTATE);
   expect(touchMapping("pan", TOUCH).ONE).toBe(TOUCH.PAN);
+});
+
+it("refreshes the snapped position on a pen tip contact even without prior hover", () => {
+  expect(refreshOnContact({ ...pen, button: 0, buttons: 1 })).toBe(true);
+  expect(refreshOnContact({ ...touch(1), button: 0, buttons: 1 })).toBe(true);
+  expect(refreshOnContact({ ...mouse, button: 0, buttons: 1 })).toBe(false);
+  expect(refreshOnContact({ ...pen, button: 2, buttons: 2 })).toBe(false);
+  expect(refreshOnContact({ ...pen, button: 5, buttons: 32 })).toBe(false);
+  expect(refreshOnContact({ ...pen, button: 0, buttons: 3 })).toBe(false);
+  expect(refreshOnContact({ ...pen, button: 0, buttons: 32 })).toBe(false);
 });
