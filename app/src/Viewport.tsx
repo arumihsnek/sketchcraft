@@ -78,7 +78,7 @@ import { stairRailingFields } from "./assemblies";
 import { newWheelMemory, wheelKind } from "./viewport/wheel";
 import { readWheelSeen, WHEEL_SEEN_KEY } from "./viewport/wheelpref";
 import { buttonAction, defaultPrefs, dragFor, HINT_KEY, shouldShowHint, touchOnly, wheelGesture } from "./viewport/mouseprefs";
-import { areaText, dragLabel, fillRects, gridStep, centreCorners, groundCorners, modeLabel, roomLabel, roomMode, roomModeKey, snapRoomPoint, type Rect, type RoomMode, type RoomSnap } from "./viewport/rooms";
+import { areaText, dragLabel, fillRects, gridStep, groundCorners, modeLabel, roomLabel, roomMode, roomModeKey, snapRoomPoint, type Rect, type RoomMode, type RoomSnap } from "./viewport/rooms";
 
 /** The most copies one array may make (x / * / /): a typed slip (x2000) must not tie the model up for minutes */
 const MAX_ARRAY_COPIES = 360;
@@ -1701,7 +1701,7 @@ export default function Viewport(props: Props) {
     let current = true;
     void exec({ cmd: "rooms" }).then((r) => {
       if (!current || !r.ok) return;
-      st.current.rooms = ((r as unknown as { rooms: RoomRow[] }).rooms ?? []).map((x) => ({ id: x.id, name: x.name, area: x.area, center: x.center, outline: x.outline, thickness: x.thickness }));
+      st.current.rooms = ((r as unknown as { rooms: RoomRow[] }).rooms ?? []).map((x) => ({ id: x.id, name: x.name, area: x.area, center: x.center, centre_outline: x.centre_outline ?? [], thickness: x.thickness }));
       st.current.labels = [...annotationSpecs(), ...roomSpecs()];
       syncLabels();
       placeLabels();
@@ -3791,9 +3791,9 @@ export default function Viewport(props: Props) {
     const s = live.current.scene;
     // rooms are drawn along their walls' centre lines: those corners are what a new room lines up with (a wall's
     // faces are half a thickness either side, and a room snapped to them would sit off its neighbour)
-    const rooms = st.current.rooms.filter((r) => r.outline?.length && r.thickness);
-    const centre = rooms.flatMap((r) => centreCorners(r.outline!, r.thickness!));
-    const t = Math.max(0, ...rooms.map((r) => r.thickness!));
+    const rooms = st.current.rooms;
+    const centre = rooms.flatMap((r) => r.centre_outline);
+    const t = Math.max(0, ...rooms.map((r) => r.thickness));
     const other = (s ? groundCorners(s.edges) : []).filter((c) => !centre.some((k) => Math.abs(k[0] - c[0]) <= t && Math.abs(k[1] - c[1]) <= t));
     return snapRoomPoint(q, [...centre, ...other], (x, y) => toScreen2(new THREE.Vector3(x, y, 0)), gridStep(units));
   }

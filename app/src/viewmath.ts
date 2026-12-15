@@ -24,6 +24,13 @@ interface Exports {
   dabs(tris: number, nTris: number, dabs: number, nDabs: number, radius: number, hardness: number, w: number, h: number, out: number, room: number, reached: number): number;
   smooth_room(n: number, f: number, c: number, levels: number): number;
   smooth(points: number, n: number, sizes: number, f: number, corners: number, creased: number, c: number, levels: number, out: number): number;
+  paper_arc(given: number, out: number): number;
+  paper_dim(points: number, n: number, along: number, baseline: number, offset: number, out: number): void;
+  paper_dim_offset(points: number, n: number, along: number, x: number, y: number): number;
+  paper_title_block(w: number, h: number, out: number): void;
+  turn_between(at: number): number;
+  turn_split(matrix: number, out: number): void;
+  turn_keyed(pose: number, given: number, edit: number, by: number): void;
   length_label(m: number, units: number, out: number): number;
   length_typed(text: number, n: number, units: number): number;
   lengths_typed(text: number, n: number, units: number, out: number, room: number): number;
@@ -444,4 +451,102 @@ export function smoothCage(points: readonly ArrayLike<number>[], faces: readonly
   });
   const made = wasm.smooth(base, n, sizesAt, faces.length, cornersAt, creasedAt, corners, levels, out);
   return new Float32Array(wasm.memory.buffer, out, made * 18).slice();
+}
+
+// ---- sheets of paper (viewmath/src/paper.rs): millimetres from the top left -
+
+type P2 = [number, number];
+function put2(f64: Float64Array, ptr: number, pts: readonly P2[]) {
+  pts.forEach((p, i) => {
+    f64[ptr / 8 + i * 2] = p[0];
+    f64[ptr / 8 + i * 2 + 1] = p[1];
+  });
+}
+
+/** The arc through three points (its start, a point on it, its end): centre, radius, start angle, signed sweep. Null when
+ *  they are in a line or two are the same. */
+export function arcThrough(a: P2, m: P2, b: P2): { c: P2; r: number; a0: number; sweep: number } | null {
+  if (!wasm) return null;
+  const { base, f64 } = room(wasm, 4);
+  put2(f64, base, [a, m, b]);
+  const out = base + 48;
+  if (!wasm.paper_arc(base, out)) return null;
+  const [x, y, r, a0, sweep] = f64.subarray(out / 8, out / 8 + 5);
+  return { c: [x, y], r, a0, sweep };
+}
+
+const way = (mode: string | undefined) => (mode === "horizontal" ? 0 : mode === "vertical" ? 1 : 2);
+
+/** A dimension's line for each span, as the sheet draws them: from point to point, or ("baseline") all from the first. */
+export function dimSpans(pts: readonly P2[], mode: string | undefined, offset: number): [P2, P2][] {
+  const n = pts.length;
+  if (!wasm || n < 2) return [];
+  const { base, f64 } = room(wasm, n * 2);
+  put2(f64, base, pts);
+  const out = base + n * 16;
+  wasm.paper_dim(base, n, way(mode), mode === "baseline" ? 1 : 0, offset, out);
+  return Array.from({ length: n - 1 }, (_, i) => {
+    const [x0, y0, x1, y1] = f64.subarray(out / 8 + i * 4, out / 8 + i * 4 + 4);
+    return [[x0, y0], [x1, y1]];
+  });
+}
+
+/** The `offset_mm` that puts a dimension's line through the paper point `at`. */
+export function dimOffsetAt(pts: readonly P2[], mode: string | undefined, at: P2): number {
+  if (!wasm) return 8;
+  const { base, f64 } = room(wasm, pts.length);
+  put2(f64, base, pts);
+  return wasm.paper_dim_offset(base, pts.length, way(mode), at[0], at[1]);
+}
+
+/** Where the title block is on a page: its frame, and the project and page-name rows (x, y, width, height). */
+export function titleBlock(w: number, h: number): Record<"rect" | "project" | "title", [number, number, number, number]> {
+  if (!wasm) return { rect: [0, 0, 0, 0], project: [0, 0, 0, 0], title: [0, 0, 0, 0] };
+  const { base, f64 } = room(wasm, 2);
+  wasm.paper_title_block(w, h, base);
+  const [x, y, tw, th, row] = f64.subarray(base / 8, base / 8 + 5);
+  return { rect: [x, y, tw, th], project: [x, y, tw, row], title: [x, y + row, tw, th - row] };
+}
+
+// ---- turns (viewmath/src/turn.rs): degrees about X, then Y, then Z ----------
+
+export interface Pose {
+  position: P3;
+  rotation: P3;
+  scale: P3;
+}
+
+/** The one turn that takes something turned `from` to turned `to` (what the Rotate command takes). */
+export function turnBetween(from: P3, to: P3): { axis: P3; angle: number } {
+  if (!wasm) return { axis: [0, 0, 1], angle: 0 };
+  const { base, f64 } = room(wasm, 2);
+  put(f64, base, [from, to]);
+  const angle = wasm.turn_between(base);
+  return { axis: take(f64, base, 1)[0], angle };
+}
+
+const pose = (f64: Float64Array, at: number): Pose => {
+  const [position, rotation, scale] = take(f64, at, 3);
+  return { position, rotation, scale };
+};
+
+/** A component's transform (16 numbers by columns) as its position, turn and size along its own axes. */
+export function splitTransform(t: readonly number[]): Pose {
+  if (!wasm) return { position: [t[12], t[13], t[14]], rotation: [0, 0, 0], scale: [1, 1, 1] };
+  const { base, f64 } = room(wasm, 9);
+  f64.set(t, base / 8);
+  wasm.turn_split(base, base + 128);
+  return pose(f64, base + 128);
+}
+
+export type Edit = { cmd: "move"; by: P3 } | { cmd: "rotate"; center: P3; axis: P3; angle: number } | { cmd: "scale"; center: P3; factor: P3 };
+
+/** An animated object's pose after a move, turn or stretch made on top of it: what to key for it to hold there. `now` is
+ *  what `anim_eval` gave at the playhead, the animation's changes on the model about its pivot. */
+export function poseAfter(now: Pose & { pivot: P3 }, e: Edit): Pose {
+  if (!wasm) return now;
+  const { base, f64 } = room(wasm, 6);
+  put(f64, base, [now.position, now.rotation, now.scale, now.pivot, ...(e.cmd === "move" ? [e.by, e.by] : [e.center, e.cmd === "rotate" ? e.axis : e.factor])]);
+  wasm.turn_keyed(base, base + 3 * POINT, e.cmd === "move" ? 0 : e.cmd === "rotate" ? 1 : 2, e.cmd === "rotate" ? e.angle : 0);
+  return pose(f64, base);
 }

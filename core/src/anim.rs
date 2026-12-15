@@ -14,7 +14,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{bail, Result};
-use glam::{DMat3, DMat4, DVec3, EulerRot};
+use glam::{DMat3, DMat4, DVec3};
 use serde::{Deserialize, Serialize};
 
 use crate::model::{Id, Model};
@@ -328,7 +328,7 @@ impl Pose {
 
 /// The matrix of a change: scale and turn about `pivot`, then move.
 pub fn delta_matrix(position: [f64; 3], rotation: [f64; 3], scale: [f64; 3], pivot: DVec3) -> DMat4 {
-    let r = DMat3::from_euler(EulerRot::ZYX, rotation[2].to_radians(), rotation[1].to_radians(), rotation[0].to_radians());
+    let r = viewmath::turn::rotation(DVec3::from(rotation));
     let lin = r * DMat3::from_diagonal(DVec3::from(scale));
     let about = DMat4::from_translation(pivot) * DMat4::from_mat3(lin) * DMat4::from_translation(-pivot);
     DMat4::from_translation(DVec3::from(position)) * about
@@ -572,7 +572,7 @@ pub fn glb_plan(m: &Model) -> Option<GlbPlan> {
         let mut last: Option<[f32; 4]> = None;
         for k in 0..n {
             let (pos, rot, scale, visible) = values_at(tr, rs + k as f64 * step);
-            let r = DMat3::from_euler(EulerRot::ZYX, rot[2].to_radians(), rot[1].to_radians(), rot[0].to_radians());
+            let r = viewmath::turn::rotation(DVec3::from(rot));
             let rg = c * r * c.transpose();
             let mut q = glam::DQuat::from_mat3(&rg).normalize();
             // the short way round between samples

@@ -6,7 +6,7 @@ use crate::marquee::{Mark, Marquee};
 use crate::smooth;
 use crate::snap::{self, Ask, Edge, Guide, Hit, Plane, Ray, Recent, Scene, View};
 use crate::units::{self, Unit};
-use crate::{curve, opening};
+use crate::{curve, opening, paper, turn};
 use core::ptr::{addr_of, addr_of_mut};
 use glam::{DMat4, DVec2, DVec3};
 
@@ -491,4 +491,95 @@ pub unsafe extern "C" fn smooth(points: *const DVec3, n: usize, sizes: *const u3
         *to = [a[0], a[1], a[2], b[0], b[1], b[2]];
     }
     quads
+}
+
+// ---- sheets of paper ----
+
+/// The arc through the three points at `given` (start, on it, end) to `out`; 0 when there is none.
+///
+/// # Safety
+/// `given` holds three points and `out` has room for an arc.
+#[no_mangle]
+pub unsafe extern "C" fn paper_arc(given: *const [paper::P; 3], out: *mut paper::Arc) -> u32 {
+    let &[a, m, b] = &*given;
+    let Some(arc) = paper::Arc::from_three(a, m, b) else { return 0 };
+    *out = arc;
+    1
+}
+
+fn way(n: u32) -> paper::Way {
+    match n {
+        0 => paper::Way::Horizontal,
+        1 => paper::Way::Vertical,
+        _ => paper::Way::Aligned,
+    }
+}
+
+/// A dimension of the `n` points at `points`: the two ends of each span's line, to `out`. The spans go from point to
+/// point, or in a baseline set all from the first, each on a line of its own.
+///
+/// # Safety
+/// `points` holds `n` and `out` has room for twice as many.
+#[no_mangle]
+pub unsafe extern "C" fn paper_dim(points: *const paper::P, n: usize, along: u32, baseline: u32, offset: f64, out: *mut paper::P) {
+    let points = std::slice::from_raw_parts(points, n);
+    let line = paper::DimLine::new(points, way(along), offset);
+    let spans = points.iter().zip(points.iter().skip(1));
+    for (k, ((a, b), to)) in spans.zip(std::slice::from_raw_parts_mut(out as *mut [paper::P; 2], n)).enumerate() {
+        let (from, row) = if baseline != 0 { (points.first().unwrap_or(a), k) } else { (a, 0) };
+        *to = [line.on(*from, row), line.on(*b, row)];
+    }
+}
+
+/// # Safety
+/// `points` holds `n`.
+#[no_mangle]
+pub unsafe extern "C" fn paper_dim_offset(points: *const paper::P, n: usize, along: u32, x: f64, y: f64) -> f64 {
+    paper::dim_offset(std::slice::from_raw_parts(points, n), way(along), [x, y])
+}
+
+/// # Safety
+/// `out` has room for a title block: five numbers.
+#[no_mangle]
+pub unsafe extern "C" fn paper_title_block(w: f64, h: f64, out: *mut paper::TitleBlock) {
+    *out = paper::title_block(w, h);
+}
+
+// ---- turns, and the animation's channels ----
+
+/// The turn from `at[0]` to `at[1]` (degrees about X, Y, Z): its axis is put at `at[0]`, and it returns the degrees.
+///
+/// # Safety
+/// `at` holds two points.
+#[no_mangle]
+pub unsafe extern "C" fn turn_between(at: *mut [DVec3; 2]) -> f64 {
+    let (axis, by) = turn::between((*at)[0], (*at)[1]);
+    (*at)[0] = axis;
+    by
+}
+
+/// A transform (16 numbers, by columns) taken apart, to `out`.
+///
+/// # Safety
+/// `matrix` holds 16 numbers and `out` has room for a pose: nine.
+#[no_mangle]
+pub unsafe extern "C" fn turn_split(matrix: *const [f64; 16], out: *mut turn::Pose) {
+    let m = DMat4::from_cols_array(&*matrix);
+    *out = turn::split(glam::DMat3::from_mat4(m), m.w_axis.truncate());
+}
+
+/// The pose at `pose`, in place, after an edit: 0 move by `given[1]`, 1 turn `by` degrees about the axis `given[2]` through
+/// `given[1]`, 2 stretch by `given[2]` from `given[1]`. `given[0]` is the pivot.
+///
+/// # Safety
+/// `pose` holds nine numbers and `given` three points.
+#[no_mangle]
+pub unsafe extern "C" fn turn_keyed(pose: *mut turn::Pose, given: *const [DVec3; 3], edit: u32, by: f64) {
+    let &[pivot, a, b] = &*given;
+    let edit = match edit {
+        0 => turn::Edit::Move(a),
+        1 => turn::Edit::Turn(a, b, by),
+        _ => turn::Edit::Stretch(a, b),
+    };
+    *pose = turn::keyed(&*pose, pivot, edit);
 }
