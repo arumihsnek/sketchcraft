@@ -6,7 +6,40 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.3.20] - 2026-12-15
+
 ### Added
+- **Photo scan (Refs #591).** Views > Photo scan…: photos taken all the way round a piece of furniture become a model at its
+  real size, from one side you measured. On a Mac (macOS 13 or later) the photos are turned into a scan by Apple's Object
+  Capture, on your own computer, with nothing uploaded. On any desktop, **Open a scan (.obj)…** takes a scan made elsewhere.
+  Bring in the scan's points to trace, flat faces fitted to it, or both; the panel says how much of the scan the faces follow.
+  Flat-sided things only: round parts come in as flats.
+- **Measure from one photo (Refs #357).** Match photo takes one size you know and reads the others off the photo, on the front,
+  the side and the top or floor. Done puts them in the model as dimensions, with guide points. Optional blue lines along two
+  upright edges and a magnifier make it steadier. There is no correction for lens distortion.
+- **Render on the graphics card (Refs #43).** Photoreal renders use Metal, DirectX 12 or Vulkan where there is one (3.5 to 4.4
+  times faster on an M1), and the processor otherwise. `SKETCHCRAFT_GPU=0` turns it off. Not on Android or in the browser.
+- **A learned denoiser (Refs #42).** Render's cleaning step is now the small network of Intel Open Image Denoise (Apache 2.0
+  weights), run by SketchCraft's own code, offline, on every platform. Four samples now look better than 512 did.
+- **Camera keys (Refs #615).** Key Camera on the animation timeline keys where the camera stands, what it looks at and its field
+  of view. Play, GIF/MP4 export, the photoreal video and Blender's video follow it. The **Flythrough** plugin (a download)
+  makes a camera move through saved views or along a path.
+- **Tool sets and panels you can move (Refs #627).** On a desktop, drag a tool set by its handle to float it or dock it to an
+  edge of the model; side panels float or change sides. Window > Lock tools and panels, and Window > Reset arrangement.
+- **Layout: move the model inside a viewport (Refs #628).** Double-click a viewport (or Move view in the Inspector), then orbit,
+  pan and zoom. A view to scale keeps its scale, the whole visit is one Undo, and Reset brings the standard view back.
+- **Cut plan: parts list, edge banding and leftovers (Refs #565).** Parts that are the same are one line with a count, finished
+  and sawn sizes, as CSV and in the PDF. Edge banding by side, grain direction per part, sheet sizes with their own prices,
+  leftovers used first, and weights. A file that uses these opens read-only in older versions.
+- **Handles for Scale.** 26 handles round what is selected: corners keep the proportions, edges and sides stretch. Shift keeps
+  the proportions, Option/Ctrl scales about the middle, and a factor (`2`) or a size (`2m`) can be typed.
+- **SketchUp extensions: mouse tools, and editing what is in the model (Refs #37).** An extension's own tool gets the mouse, the
+  keys and the Measurements box, with one Undo step a click, and scripts can erase and change existing edges and faces:
+  CleanUp³ with TT_Lib² installs and runs. Extensions' own HTML panels are not shown yet.
+- **Community plugins, the authors' half (Refs #594).** `sketchcraft check-plugin PLUGIN.zip` checks a plugin the way the app
+  would install it. How to write one: `docs/PUBLISH-A-PLUGIN.md`. The community registry itself opens later.
+- **More Warehouse models (Refs #688).** 326 in all, with new packs for trim, roof parts, framing, site, garden, plants, fences,
+  parking, transit, vehicles, boats, people, previs props, playground and sport.
 - **PBR maps and HDRI in the app (Refs #44).** The Materials panel's **PBR set** (for a picture material) has Roughness and
   Metalness sliders and Choose / Remove for the roughness, metalness and normal pictures, with a Normal strength slider.
   The Render window's More settings has **HDRI lighting**: Choose HDRI… (a .hdr file), Rotation and Strength. Live render
@@ -31,12 +64,26 @@ What changed in each SketchCraft release, newest first. The format follows
   An AI guest can draw on it through its control API.
 
 ### Changed
+- **Moving app logic into Rust (Refs #729).** Snapping, units, box select, the SubD and texture paint previews, dimension lines
+  and animation turns are one copy of Rust, shared by the window and the engine, so a preview is what you get. Box select and
+  snapping are quicker in big models.
+- **Guides (Refs #732).** The cursor locks onto a guide's crossings as firmly as onto an endpoint, and one guide can be deleted
+  with Select and Delete or the Eraser.
+- **The Editing · Done button is over the model**, where it is always visible, in every layout and language.
 - **Scratchpad sketches kept with the model count as a change (Refs #686).** Temporary sketches (the default) never make
   the model changed, so nothing asks about them when you close. With "Save sketches with the model" on, a stroke drawn,
   cleared or switched on since the last save is an unsaved change: the browser asks before you leave, and autosave keeps the
   sketches with the model.
 
 ### Fixed
+- **Delete removes a picked dimension**, with Delete, Backspace or Edit > Delete.
+- **Moving a part no longer lags**, and it stays where you let go instead of jumping back for a moment.
+- **"SketchCraft hit a problem drawing the window"** could appear when a viewport missed an update (since 0.3.17).
+- **Shapes with corners on a face's side** no longer leave a side without its line or an old line under the new pieces.
+- **Typed lengths:** `15/16"` is 15/16 of an inch (it was read as 1 5/16"), `10ft 6in` is one length in a list, and curly marks are
+  accepted. Drawing sheets word a length the way the screen does.
+- **Deleting an animated object takes its animation with it (Refs #404)**, so the movie no longer keeps its length.
+- **Streaks in the grain of a photoreal render** are gone.
 - **Runs on macOS 10.15 (Catalina) again (Refs #665).** On an older Mac whose web view is Safari 13 the app opened to a
   black window: the interface's script is lowered for the oldest web view it supports, and that was Safari 15, so
   any newer syntax was a parse error that stopped the whole script. It is now built for Safari 13 (a test builds the
@@ -2095,7 +2142,8 @@ The first build with installers (never published as a release).
   import and export, and PNG renders with dimensions and labels.
 - Installers for macOS, Windows and Linux, and the CLI for each.
 
-[Unreleased]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.19...HEAD
+[Unreleased]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.20...HEAD
+[0.3.20]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.19...v0.3.20
 [0.3.19]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.18...v0.3.19
 [0.3.18]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.17...v0.3.18
 [0.3.17]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.16...v0.3.17
