@@ -92,16 +92,16 @@ describe("sizes", () => {
 describe("pictures and files", () => {
   it("shows only data: images the engine sends, once per model and size", async () => {
     exec.mockResolvedValueOnce({ ok: true, data: "data:image/png;base64,AAAA" });
-    expect(await pictureOf("cone", "default")).toBe("data:image/png;base64,AAAA");
-    expect(await pictureOf("cone", "default")).toBe("data:image/png;base64,AAAA");
+    expect(await pictureOf("cone", "default").picture).toBe("data:image/png;base64,AAAA");
+    expect(await pictureOf("cone", "default").picture).toBe("data:image/png;base64,AAAA");
     expect(exec).toHaveBeenCalledTimes(1);
     expect(exec).toHaveBeenCalledWith({ cmd: "warehouse_picture", model: "cone", variant: "default" });
     exec.mockResolvedValueOnce({ ok: true, data: "https://evil.example/x.png" });
-    expect(await pictureOf("cone", "small")).toBeNull();
+    expect(await pictureOf("cone", "small").picture).toBeNull();
     exec.mockResolvedValueOnce({ ok: true, data: "data:text/html;base64,AAAA" });
-    expect(await pictureOf("cone", "large")).toBeNull();
+    expect(await pictureOf("cone", "large").picture).toBeNull();
     exec.mockResolvedValueOnce({ ok: false, error: "no" });
-    expect(await pictureOf("cone", "tiny")).toBeNull();
+    expect(await pictureOf("cone", "tiny").picture).toBeNull();
   });
   it("fetches a model through the engine (which checks its fingerprint) and returns its path", async () => {
     exec.mockResolvedValueOnce({ ok: true, path: "/data/Warehouse/models/abc/cone.sketchcraft" });

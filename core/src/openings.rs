@@ -287,6 +287,9 @@ fn first_new_id(m: &Model) -> Id {
 pub(crate) struct Scope {
     near: Vec<Id>,
     since: Id,
+    /// the box the faces were chosen by
+    lo: DVec3,
+    hi: DVec3,
 }
 
 impl Scope {
@@ -298,7 +301,7 @@ impl Scope {
             flo.cmple(hi).all() && fhi.cmpge(lo).all()
         };
         let near = m.faces.iter().filter(|(_, f)| { crate::deadline::poll(); reaches(f) }).map(|(&id, _)| id).collect();
-        Scope { near, since: first_new_id(m) }
+        Scope { near, since: first_new_id(m), lo, hi }
     }
 
     /// The faces in scope, by id.
@@ -306,10 +309,52 @@ impl Scope {
         self.near.iter().filter_map(|&id| m.faces.get(&id).map(|f| (id, f))).chain(m.faces.range(self.since..).map(|(&id, f)| (id, f)))
     }
 
+    /// Run `work` with the model cut down to what is in scope, and put the rest back after (whatever `work` does, even
+    /// if it is stopped half way): each line it draws then goes over the corners, lines and faces round the openings,
+    /// not over the whole model. What stays: the faces in scope and those made since, every face that shares a corner with
+    /// one of them (so no change reaches a face that is out of sight), the lines and corners they use, and what else
+    /// reaches the box. Ids are never reused, so what was set aside goes back as it was.
+    pub(crate) fn only_near<T>(&self, m: &mut Model, work: impl FnOnce(&mut Model) -> T) -> T {
+        let reaches = |a: DVec3, b: DVec3| a.min(b).cmple(self.hi).all() && a.max(b).cmpge(self.lo).all();
+        let mut kept_corners: BTreeSet<Id> = m.vertices.iter().filter(|(_, v)| reaches(v.p, v.p)).map(|(&id, _)| id).collect();
+        let near: BTreeSet<Id> = self.near.iter().copied().filter(|id| m.faces.contains_key(id)).chain(m.faces.range(self.since..).map(|(&id, _)| id)).collect();
+        for id in &near {
+            kept_corners.extend(m.faces[id].loops().flatten().copied());
+        }
+        // faces that touch a corner that stays stay too, with their corners
+        let touching: Vec<Id> = m.faces.iter().filter(|(id, f)| !near.contains(id) && f.loops().flatten().any(|v| kept_corners.contains(v))).map(|(&id, _)| id).collect();
+        let kept_faces: BTreeSet<Id> = near.into_iter().chain(touching).collect();
+        for id in &kept_faces {
+            kept_corners.extend(m.faces[id].loops().flatten().copied());
+        }
+        let keeps_edge = |m: &Model, e: &crate::model::Edge, corners: &BTreeSet<Id>| corners.contains(&e.a) || corners.contains(&e.b) || reaches(m.p(e.a), m.p(e.b));
+        let kept_edges: BTreeSet<Id> = m.edges.iter().filter(|(_, e)| keeps_edge(m, e, &kept_corners)).map(|(&id, _)| id).collect();
+        for id in &kept_edges {
+            kept_corners.extend([m.edges[id].a, m.edges[id].b]);
+        }
+        let aside = (
+            split_off(&mut m.faces, |id| !kept_faces.contains(id)),
+            split_off(&mut m.edges, |id| !kept_edges.contains(id)),
+            split_off(&mut m.vertices, |id| !kept_corners.contains(id)),
+        );
+        let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(m)));
+        m.faces.extend(aside.0);
+        m.edges.extend(aside.1);
+        m.vertices.extend(aside.2);
+        done.unwrap_or_else(|e| std::panic::resume_unwind(e))
+    }
+
     /// The faces in scope as they are now, to put back if what follows can't be finished (see `Undo`).
     pub(crate) fn undo_point(&self, m: &Model) -> Undo {
         Undo { saved: self.faces(m).map(|(id, f)| (id, f.clone())).collect(), since: first_new_id(m) }
     }
+}
+
+/// Take out of `map` the entries whose id `out` says go.
+fn split_off<V>(map: &mut std::collections::BTreeMap<Id, V>, out: impl Fn(&Id) -> bool) -> std::collections::BTreeMap<Id, V> {
+    let (gone, kept) = std::mem::take(map).into_iter().partition(|(id, _)| out(id));
+    *map = kept;
+    gone
 }
 
 /// The faces in scope at a moment: `restore` puts them back and drops the faces made since.

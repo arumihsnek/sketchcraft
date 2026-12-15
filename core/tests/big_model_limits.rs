@@ -91,9 +91,11 @@ fn joining_stops_at_the_time_limit() {
 
 // ---- doors and windows in a big model --------------------------------------------------------------------------------
 
-const WINDOWS: usize = 40;
+const WINDOWS: usize = 120;
 /// What deleting them in the big model may take: the whole-model scans it used to make per window took longer than this.
 const DELETE_LIMIT: Duration = Duration::from_secs(4);
+/// What moving them may take (the same wall and model).
+const MOVE_LIMIT: Duration = Duration::from_secs(4);
 /// The pieces round the ring and the tube: 256 x 128 faces each, three of them (98,304 faces) far from the wall.
 const RING_PIECES: u32 = 256;
 const TUBE_PIECES: u32 = 128;
@@ -109,23 +111,33 @@ fn ok(live: &mut Live, cmd: Value) -> Value {
     r
 }
 
+/// A long wall with `count` windows in it; returns the windows.
+fn wall_with_windows(live: &mut Live, count: usize) -> Vec<u64> {
+    let group = ok(live, json!({"cmd": "begin_group", "name": "Wall"}))["group"].as_u64().unwrap();
+    let face = ok(live, json!({"cmd": "rect", "from": [0, 0, 0], "to": [300, 0.2, 0]}))["face"].as_u64().unwrap();
+    ok(live, json!({"cmd": "pushpull", "face": face, "distance": 2.7, "toward": [0, 0, 1]}));
+    ok(live, json!({"cmd": "end_group"}));
+    let front = *live.engine.model.faces.iter().find(|(&k, f)| f.group == Some(group as u32) && live.engine.model.normal(k).y < -0.99).unwrap().0;
+    (0..count)
+        .map(|k| {
+            let at = [1.5 + 2.4 * k as f64, 0.0, 1.5];
+            ok(live, json!({"cmd": "opening", "kind": "window", "host": front, "at": at, "width": 1.0, "height": 1.2, "sill": 0.9}))["instance"].as_u64().unwrap()
+        })
+        .collect()
+}
+
+/// `RINGS` rings far from the wall, `ring` x `tube` faces each (so placing the windows stays cheap when this comes after).
+fn rings(live: &mut Live, ring: u32, tube: u32) {
+    for k in 0..RINGS {
+        ok(live, json!({"cmd": "torus", "center": [10.0 + 20.0 * k as f64, 30, 0], "major": 5.0, "minor": 1.0, "segments": ring, "tube_segments": tube}));
+    }
+}
+
 /// A long wall with `WINDOWS` windows in it, and then (so placing the windows stays cheap) a lot of geometry elsewhere.
 fn wall_with_windows_and_a_big_model() -> (Live, Vec<u64>) {
     let mut live = Live::memory(Engine::new());
-    let group = ok(&mut live, json!({"cmd": "begin_group", "name": "Wall"}))["group"].as_u64().unwrap();
-    let face = ok(&mut live, json!({"cmd": "rect", "from": [0, 0, 0], "to": [120, 0.2, 0]}))["face"].as_u64().unwrap();
-    ok(&mut live, json!({"cmd": "pushpull", "face": face, "distance": 2.7, "toward": [0, 0, 1]}));
-    ok(&mut live, json!({"cmd": "end_group"}));
-    let front = *live.engine.model.faces.iter().find(|(&k, f)| f.group == Some(group as u32) && live.engine.model.normal(k).y < -0.99).unwrap().0;
-    let windows = (0..WINDOWS)
-        .map(|k| {
-            let at = [1.5 + 2.4 * k as f64, 0.0, 1.5];
-            ok(&mut live, json!({"cmd": "opening", "kind": "window", "host": front, "at": at, "width": 1.0, "height": 1.2, "sill": 0.9}))["instance"].as_u64().unwrap()
-        })
-        .collect();
-    for k in 0..RINGS {
-        ok(&mut live, json!({"cmd": "torus", "center": [10.0 + 20.0 * k as f64, 30, 0], "major": 5.0, "minor": 1.0, "segments": RING_PIECES, "tube_segments": TUBE_PIECES}));
-    }
+    let windows = wall_with_windows(&mut live, WINDOWS);
+    rings(&mut live, RING_PIECES, TUBE_PIECES);
     assert!(live.engine.model.faces.len() > (RINGS as u32 * RING_PIECES * TUBE_PIECES) as usize);
     (live, windows)
 }
@@ -133,6 +145,43 @@ fn wall_with_windows_and_a_big_model() -> (Live, Vec<u64>) {
 /// What a person would see of the wall: how many faces it has.
 fn wall_faces(live: &Live) -> usize {
     live.engine.model.faces.values().filter(|f| f.group.is_some_and(|g| live.engine.model.groups[&g].name == "Wall")).count()
+}
+
+/// The wall's faces as corner points in millimetres, sorted: the same wall gives the same list whatever else is in the model.
+fn wall_shape(live: &Live) -> Vec<Vec<[i64; 3]>> {
+    let m = &live.engine.model;
+    let mut faces: Vec<Vec<[i64; 3]>> = m
+        .faces
+        .values()
+        .filter(|f| f.group.is_some_and(|g| m.groups[&g].name == "Wall"))
+        .map(|f| {
+            let mut pts: Vec<[i64; 3]> = f.outer.iter().map(|&v| m.p(v)).map(|p| [(p.x * 1000.0).round() as i64, (p.y * 1000.0).round() as i64, (p.z * 1000.0).round() as i64]).collect();
+            pts.sort();
+            pts
+        })
+        .collect();
+    faces.sort();
+    faces
+}
+
+#[test]
+fn moving_and_copying_windows_gives_the_same_wall_with_or_without_the_rest_of_the_model() {
+    let make = |others: bool| {
+        let mut live = Live::memory(Engine::new());
+        let windows = wall_with_windows(&mut live, 6);
+        if others {
+            rings(&mut live, 24, 12);
+        }
+        // up a little, and copied half way to the next one: the cuts are not in the same places they were
+        ok(&mut live, json!({"cmd": "move", "ids": windows[..3], "by": [0.0, 0, 0.1]}));
+        ok(&mut live, json!({"cmd": "duplicate", "ids": windows[4..], "by": [1.2, 0, 0]}));
+        live
+    };
+    let (alone, with_rest) = (make(false), make(true));
+    assert_eq!(wall_shape(&alone), wall_shape(&with_rest));
+    // and nothing set aside was lost
+    assert!(with_rest.engine.model.faces.len() > alone.engine.model.faces.len() + (RINGS as u32 * 24 * 12) as usize - 1);
+    assert!(with_rest.engine.model.vertices.len() > alone.engine.model.vertices.len());
 }
 
 #[test]
@@ -145,6 +194,17 @@ fn deleting_windows_in_a_big_model_fills_their_holes_within_an_agents_limit() {
     assert_eq!(r["ok"], true, "{r}");
     assert!(wall_faces(&live) < with_holes, "the holes are filled");
     assert_eq!(wall_faces(&live), 6, "and the wall is the plain box again");
+}
+
+#[test]
+fn moving_windows_in_a_big_model_cuts_them_again_within_an_agents_limit() {
+    let (mut live, windows) = wall_with_windows_and_a_big_model();
+    let before = wall_faces(&live);
+    deadline::set_limits_for_tests(Some(MOVE_LIMIT), None);
+    let r = live.exec_as(&agent(), &json!({"cmd": "move", "ids": windows, "by": [0.1, 0, 0]}));
+    deadline::set_limits_for_tests(None, None);
+    assert_eq!(r["ok"], true, "{r}");
+    assert_eq!(wall_faces(&live), before, "every window has its hole where it now is");
 }
 
 #[test]

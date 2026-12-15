@@ -15,6 +15,12 @@ use serde_json::{json, Value};
 
 /// The most one download may be (a city block of OpenStreetMap is a few MB).
 pub const MAX_BYTES: usize = 32 << 20;
+/// A host that doesn't answer the connection is dropped after this long; a download is given `TOTAL_SECS` in all (a busy
+/// map server can take a minute for a city block); curl also drops a host that goes quiet for `STALL_SECS`.
+const CONNECT_SECS: u64 = 15;
+const TOTAL_SECS: u64 = 120;
+#[cfg(not(any(target_family = "wasm", target_os = "android")))]
+const STALL_SECS: u64 = 60;
 /// The most hosts a plugin may list.
 pub const MAX_HOSTS: usize = 10;
 /// How long a cached reply is used.
@@ -251,20 +257,21 @@ pub(crate) fn download(_plugin: &str, _url: &str) -> Result<Vec<u8>> {
 /// What curl is run with to download `url` for `plugin`. -q first: no ~/.curlrc. https only, redirects not followed (a
 /// redirect could leave the listed host), -g so brackets and braces are never expanded into many requests, a size and
 /// time cap, the status code written after the body, and the URL after "--" so it can never be read as an option.
-#[cfg(not(target_family = "wasm"))]
+#[cfg(not(any(target_family = "wasm", target_os = "android")))]
 fn curl_args(plugin: &str, url: &str) -> Vec<String> {
-    let agent = format!("SketchCraft plugin ({})", plugin.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').take(40).collect::<String>());
+    let agent = agent_of(plugin);
     // A busy map server can take a minute to answer a city block: two minutes in all, then give up. A host that
     // doesn't answer the connection at all is dropped after 15 seconds, and one that answers and then goes quiet
     // (or sends a trickle) after a minute: nothing waits on a stuck server for the whole two minutes.
-    let mut a: Vec<String> = ["-q", "-sS", "-g", "--fail", "--proto", "=https", "--max-redirs", "0", "--connect-timeout", "15", "--speed-limit", "1024", "--speed-time", "60", "--max-time", "120", "--max-filesize"].map(String::from).into();
+    let mut a: Vec<String> = ["-q", "-sS", "-g", "--fail", "--proto", "=https", "--max-redirs", "0", "--connect-timeout"].map(String::from).into();
+    a.extend([CONNECT_SECS.to_string(), "--speed-limit".into(), "1024".into(), "--speed-time".into(), STALL_SECS.to_string(), "--max-time".into(), TOTAL_SECS.to_string(), "--max-filesize".into()]);
     a.push(MAX_BYTES.to_string());
     a.extend(["-w", "%{http_code}", "-A"].map(String::from));
     a.extend([agent, "--".to_string(), url.to_string()]);
     a
 }
 
-#[cfg(not(target_family = "wasm"))]
+#[cfg(not(any(target_family = "wasm", target_os = "android")))]
 pub(crate) fn download(plugin: &str, url: &str) -> Result<Vec<u8>> {
     let mut c = std::process::Command::new("curl");
     c.args(curl_args(plugin, url));
@@ -278,7 +285,7 @@ pub fn run_capped(_c: std::process::Command) -> Result<Vec<u8>> {
 
 /// Run a curl whose arguments end with `-w %{http_code}` and return the whole body (never a cut copy): an error for a
 /// failed run, a status that isn't 2xx, an empty body or one past the limit. Plugin downloads and map tiles share it.
-#[cfg(not(target_family = "wasm"))]
+#[cfg(not(any(target_family = "wasm", target_os = "android")))]
 pub fn run_capped(c: std::process::Command) -> Result<Vec<u8>> {
     // keep up to the limit and a little over (the status code follows the body): output past the limit is an error,
     // never a silently shortened copy
@@ -292,24 +299,113 @@ pub fn run_capped(c: std::process::Command) -> Result<Vec<u8>> {
 
 /// The body out of curl's output (body, then the three-digit status): an error for a status that isn't 2xx (a redirect
 /// isn't followed), an empty body, or a body past the limit.
-#[cfg(not(target_family = "wasm"))]
+#[cfg(not(any(target_family = "wasm", target_os = "android")))]
 pub(crate) fn body_of(mut out: Vec<u8>) -> Result<Vec<u8>> {
     let status: String = out.split_off(out.len().saturating_sub(3)).iter().map(|&b| b as char).collect();
-    if !status.starts_with('2') {
+    accept(status.parse().unwrap_or(0), out)
+}
+
+/// The rule every download answers to, whichever way it was fetched: a status that isn't 2xx (a redirect isn't followed),
+/// a body past the limit, or an empty body is an error; otherwise the whole body.
+#[cfg(not(target_family = "wasm"))]
+fn accept(status: u16, body: Vec<u8>) -> Result<Vec<u8>> {
+    if !(200..300).contains(&status) {
         bail!("couldn't download that: the site answered {status}");
     }
-    if out.len() > MAX_BYTES {
+    if body.len() > MAX_BYTES {
         bail!("that download is over {} MB", MAX_BYTES >> 20);
     }
-    if out.is_empty() {
+    if body.is_empty() {
         bail!("couldn't download that: the site sent nothing");
     }
-    Ok(out)
+    Ok(body)
+}
+
+/// The one client every in-process download uses (built on first use).
+#[cfg(target_os = "android")]
+fn client() -> &'static ureq::Agent {
+    use std::time::Duration;
+    use ureq::tls::{RootCerts, TlsConfig};
+    static CLIENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
+    CLIENT.get_or_init(|| {
+        ureq::Agent::config_builder()
+            .https_only(true)
+            .max_redirects(0)
+            .proxy(None)
+            .http_status_as_error(false)
+            .timeout_connect(Some(Duration::from_secs(CONNECT_SECS)))
+            .tls_config(TlsConfig::builder().root_certs(RootCerts::WebPki).build())
+            .build()
+            .into()
+    })
+}
+
+/// Android has no curl, so downloads run in this process. The same rules as the curl path: https only (checked before
+/// any connection), no redirect followed, 15 s to connect, `total_secs` in all, the body read up to the limit and no
+/// further, environment proxies ignored. Not the same: there is no low-speed cutoff (ureq has none), so a trickling
+/// host is held to the overall time, and the TLS roots are the bundled Mozilla set (webpki-roots), because rustls
+/// can't reach Android's own store without more native glue; a certificate Mozilla doesn't trust is refused.
+#[cfg(target_os = "android")]
+pub(crate) fn download_in_process(agent: &str, url: &str, total_secs: u64) -> Result<Vec<u8>> {
+    use std::time::Duration;
+    if !url.starts_with("https://") {
+        bail!("couldn't download that: only https addresses are fetched");
+    }
+    // what differs per download (who it says it is, how long it may take) is set on the request; the rest is the one
+    // client's, kept for the run so a connection (and its TLS session) is reused for the next file from the same host
+    let request = client().get(url).config().user_agent(agent).timeout_global(Some(Duration::from_secs(total_secs))).build();
+    // generic wording: the cause (a host name, a certificate) is not passed on to the person
+    let mut res = request.call().map_err(|_| anyhow::anyhow!("couldn't download that: the site couldn't be reached"))?;
+    let status = res.status().as_u16();
+    if !(200..300).contains(&status) {
+        return accept(status, Vec::new());
+    }
+    // read one byte past the limit: a body over it is an error, never a cut copy
+    let body = res.body_mut().with_config().limit(MAX_BYTES as u64 + 1).read_to_vec().map_err(|_| anyhow::anyhow!("couldn't download that: the reply was cut off or over {} MB", MAX_BYTES >> 20))?;
+    accept(status, body)
+}
+
+/// The name a plugin's download says it is: only letters, digits and hyphens, at most 40 characters.
+fn agent_of(plugin: &str) -> String {
+    format!("SketchCraft plugin ({})", plugin.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').take(40).collect::<String>())
+}
+
+#[cfg(target_os = "android")]
+pub(crate) fn download(plugin: &str, url: &str) -> Result<Vec<u8>> {
+    download_in_process(&agent_of(plugin), url, TOTAL_SECS)
 }
 
 #[cfg(all(test, not(target_family = "wasm")))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_way_of_downloading_answers_to_the_same_checker() {
+        assert_eq!(accept(200, b"x".to_vec()).unwrap(), b"x");
+        assert_eq!(accept(204, b"x".to_vec()).unwrap(), b"x");
+        for status in [0, 199, 301, 302, 404, 500] {
+            assert!(accept(status, b"x".to_vec()).is_err(), "{status}");
+        }
+        assert!(accept(200, Vec::new()).is_err());
+        assert!(accept(200, vec![0; MAX_BYTES + 1]).is_err());
+        assert_eq!(accept(200, vec![0; MAX_BYTES]).unwrap().len(), MAX_BYTES);
+    }
+
+    #[test]
+    fn the_user_agent_names_the_plugin_with_only_safe_characters() {
+        assert_eq!(agent_of("map-region"), "SketchCraft plugin (map-region)");
+        assert_eq!(agent_of("a b\r\n;c"), "SketchCraft plugin (abc)");
+        assert_eq!(agent_of(&"x".repeat(80)), format!("SketchCraft plugin ({})", "x".repeat(40)));
+    }
+
+    #[test]
+    fn curl_uses_the_shared_time_limits() {
+        let a = curl_args("p", "https://a.example/x");
+        let after = |flag: &str| a.iter().position(|x| x == flag).and_then(|i| a.get(i + 1)).cloned();
+        assert_eq!(after("--connect-timeout"), Some(CONNECT_SECS.to_string()));
+        assert_eq!(after("--max-time"), Some(TOTAL_SECS.to_string()));
+        assert_eq!(after("--speed-time"), Some(STALL_SECS.to_string()));
+    }
 
     #[test]
     fn curl_is_told_not_to_expand_the_address() {

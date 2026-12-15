@@ -6,20 +6,23 @@ export const OUT_RATE_PER_SEC = 12;
 export const OUT_BURST = 20;
 /** Most frames waiting: past this the sender is told, instead of the queue growing without end. */
 export const OUT_QUEUE_MAX = 600;
+/** Most scratchpad frames waiting: a pen held down on a slow line drops its points past this, and never fills the queue the commands need. */
+export const OUT_PAD_MAX = 60;
 
-export type Priority = 0 | 1;
+/** 0: commands and answers; 1: the pieces of a model; 2: what people draw on the scratchpad (it waits for the others, and never starves them) */
+export type Priority = 0 | 1 | 2;
 
 export class Outbox {
   private tokens = OUT_BURST;
   private last: number;
-  private queues: [string[], string[]] = [[], []];
+  private queues: [string[], string[], string[]] = [[], [], []];
 
   constructor(now: number) {
     this.last = now;
   }
 
   get length(): number {
-    return this.queues[0].length + this.queues[1].length;
+    return this.queues[0].length + this.queues[1].length + this.queues[2].length;
   }
 
   /** How many frames of this priority wait. */
@@ -27,9 +30,9 @@ export class Outbox {
     return this.queues[priority].length;
   }
 
-  /** Queue a frame (`0` before `1`). false when the queue is full. */
+  /** Queue a frame (a lower number goes first). false when the queue is full. */
   push(priority: Priority, frame: string): boolean {
-    if (this.length >= OUT_QUEUE_MAX) return false;
+    if (this.length >= OUT_QUEUE_MAX || (priority === 2 && this.queues[2].length >= OUT_PAD_MAX)) return false;
     this.queues[priority].push(frame);
     return true;
   }
@@ -40,7 +43,7 @@ export class Outbox {
     this.last = now;
     const out: string[] = [];
     while (this.tokens >= 1 && this.length > 0) {
-      out.push((this.queues[0].length ? this.queues[0] : this.queues[1]).shift() as string);
+      out.push((this.queues.find((q) => q.length) as string[]).shift() as string);
       this.tokens -= 1;
     }
     return out;
@@ -48,6 +51,6 @@ export class Outbox {
 
   /** Drop what waits (the room ended). */
   clear(): void {
-    this.queues = [[], []];
+    this.queues = [[], [], []];
   }
 }

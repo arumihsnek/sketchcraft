@@ -36,9 +36,11 @@ mod build;
 mod command;
 mod draw;
 mod drawings;
+mod viewlook;
 mod files;
 mod groups;
 mod library;
+pub use library::exec_detached;
 mod media;
 mod paint;
 mod projection;
@@ -46,6 +48,7 @@ mod texpaint;
 mod uv;
 mod vertex_paint;
 mod rendering;
+mod scanning;
 mod sections;
 mod session;
 mod shape;
@@ -54,7 +57,7 @@ mod tables;
 mod autodraft;
 mod tags;
 
-pub use command::{Command, Factor};
+pub use command::{Command, Factor, LookArgs};
 pub use sections::cut_answer;
 
 
@@ -125,6 +128,10 @@ impl Command {
                 | Command::RenderBlender { .. }
                 | Command::BlenderStatus { .. }
                 | Command::BlenderStop
+                | Command::PhotoScanInfo { .. }
+                | Command::PhotoScan { .. }
+                | Command::PhotoScanStatus
+                | Command::PhotoScanStop
                 | Command::SaveImage { .. }
                 | Command::Sun { .. }
                 | Command::Library { .. }
@@ -151,6 +158,7 @@ impl Command {
                 | Command::CutPlan { .. }
                 | Command::ExportCutDiagrams { .. }
                 | Command::ExportCutLabels { .. }
+                | Command::ExportCutList { .. }
                 | Command::ExportCnc { .. }
                 | Command::LayOutParts { .. }
                 | Command::RoomInfo { .. }
@@ -190,6 +198,7 @@ impl Command {
                 | Command::SheetsInfo { .. }
                 | Command::SheetTrim { preview: true, .. }
                 | Command::SheetExtend { preview: true, .. }
+                | Command::ViewportLook { args: LookArgs { preview: true, .. }, .. }
                 | Command::ViewportPoints { .. }
                 | Command::SheetRender { .. }
                 | Command::SheetIr { .. }
@@ -230,6 +239,7 @@ impl Command {
                 | Command::UvInfo { .. }
                 | Command::TexturePaintStatus { .. }
                 | Command::TexturePixels { .. }
+                | Command::HdriInfo
         )
     }
 }
@@ -270,6 +280,8 @@ pub struct Engine {
     pt: Option<crate::pt::Progress>,
     /// a Blender render in progress or just finished (`render_blender`)
     blender_job: Option<crate::blender::Job>,
+    /// photos being made into a scan, or the scan they became (`photo_scan`)
+    scan_job: Option<crate::photoscan::Job>,
     /// the video render in progress or just finished (`anim_render`)
     video_job: Option<crate::animrender::VideoJob>,
     /// memory undo history may use (estimated bytes); 0: the default
@@ -418,7 +430,8 @@ impl Engine {
     /// The model posed at the time `anim_show` was given, while it is on and there are keys.
     pub fn posed_view(&self) -> Option<Model> {
         let t = self.anim_at?;
-        self.model.anim.has_keys().then(|| crate::anim::posed(&self.model, t))
+        // (camera keys alone move nothing in the model)
+        (!self.model.anim.tracks.is_empty()).then(|| crate::anim::posed(&self.model, t))
     }
 
     /// The laid-out view of the model as it is now, when the parts are laid out (see `lay_out_parts`).
@@ -1123,7 +1136,7 @@ impl Engine {
         // else (repeat commands such as `array`, and anything an agent or a plugin runs) is held to MAX_GROWTH
         let grow_cap = if self.untrusted {
             crate::model::MAX_GROWTH
-        } else if matches!(cmd, Command::ImportObj { .. } | Command::ImportSkp { .. } | Command::ImportSketchcraft { .. } | Command::ImportDxf { .. } | Command::ImportDwg { .. } | Command::ImportFbx { .. } | Command::ImportIfc { .. } | Command::ImportCloud { .. } | Command::TerrainGrid { .. } | Command::TerrainFromContours { .. } | Command::Open { .. }) {
+        } else if matches!(cmd, Command::ImportObj { .. } | Command::ImportSkp { .. } | Command::ImportSketchcraft { .. } | Command::ImportDxf { .. } | Command::ImportDwg { .. } | Command::ImportFbx { .. } | Command::ImportIfc { .. } | Command::ImportCloud { .. } | Command::ImportScan { .. } | Command::TerrainGrid { .. } | Command::TerrainFromContours { .. } | Command::Open { .. }) {
             crate::model::MAX_ENTITIES
         } else {
             crate::model::MAX_GROWTH
@@ -1150,6 +1163,10 @@ impl Engine {
                 // dimensions on sheets follow what the command did, in the same undo step (see `anchors`)
                 if mutates && !moves_work_only && !is_new && !is_open {
                     self.settle_anchors();
+                    // the keys of an object that is gone go too, or the animation stays as long as they were
+                    let mut anim = std::mem::take(&mut self.model.anim);
+                    anim.prune(&self.model);
+                    self.model.anim = anim;
                 }
                 v["ok"] = json!(true);
                 // pictures left out of a render, an import or a projection are said, never dropped silently
@@ -1431,7 +1448,7 @@ impl Engine {
             c @ (
                 Command::Paint { .. } | Command::Texture { .. } | Command::Purge { .. } |
                 Command::DeleteMaterial { .. } | Command::PurgeMaterials { .. } | Command::Skins { .. } |
-                Command::SaveSkin { .. } | Command::Material { .. }
+                Command::SaveSkin { .. } | Command::Material { .. } | Command::Hdri { .. } | Command::HdriInfo
             ) => self.run_paint(c),
             c @ (Command::TextureProject { .. } | Command::TextureUv { .. } | Command::TexturePosition { .. } | Command::TextureFrame { .. }) => self.run_projection(c),
             c @ (Command::UvSeam { .. } | Command::UvUnwrap { .. } | Command::UvPack { .. } | Command::UvLightmap { .. } | Command::UvSet { .. } | Command::UvTransform { .. } | Command::UvInfo { .. }) => self.run_uv(c),
@@ -1443,11 +1460,12 @@ impl Engine {
                 Command::Sun { .. } | Command::AddLocation { .. } | Command::MapTile { .. } | Command::Thumbnail { .. } |
                 Command::SaveImage { .. } | Command::AnimRender { .. } | Command::AnimRenderStatus { .. } | Command::AnimRenderStop | Command::AnimRenderFrames { .. }
             ) => self.run_rendering(c),
+            c @ (Command::ImportScan { .. } | Command::PhotoScanInfo { .. } | Command::PhotoScan { .. } | Command::PhotoScanStatus | Command::PhotoScanStop) => self.run_scanning(c),
             c @ (
                 Command::Section { .. } | Command::SectionPlane { .. } | Command::SectionEdit { .. } |
                 Command::SectionOff { .. }
             ) => self.run_sections(c),
-            c @ (Command::CutStock { .. } | Command::CutPlan { .. } | Command::ExportCutDiagrams { .. } | Command::ExportCutLabels { .. } | Command::ExportCnc { .. } | Command::Dado { .. } | Command::Rabbet { .. } | Command::Tenon { .. }) => self.run_woodworker(c),
+            c @ (Command::CutStock { .. } | Command::CutPlan { .. } | Command::ExportCutDiagrams { .. } | Command::ExportCutLabels { .. } | Command::ExportCutList { .. } | Command::CutPart { .. } | Command::ExportCnc { .. } | Command::Dado { .. } | Command::Rabbet { .. } | Command::Tenon { .. }) => self.run_woodworker(c),
             c @ (
                 Command::Guide { .. } | Command::Dimension { .. } | Command::DimensionEdit { .. } | Command::Text { .. } | Command::Units { .. } |
                 Command::ClearGuides { .. } | Command::ShowView { .. } | Command::SaveView { .. } |
@@ -1477,7 +1495,7 @@ impl Engine {
             ) => self.run_media(c),
             c @ (
                 Command::Sheets { .. } | Command::ExportSheets { .. } | Command::SheetAdd { .. } | Command::SheetEdit { .. } |
-                Command::SheetDelete { .. } | Command::ViewportAdd { .. } | Command::ViewportEdit { .. } |
+                Command::SheetDelete { .. } | Command::ViewportAdd { .. } | Command::ViewportEdit { .. } | Command::ViewportLook { .. } |
                 Command::SheetItemDelete { .. } | Command::SheetsInfo { .. } | Command::SheetDim { .. } | Command::SheetReattach { .. } |
                 Command::SheetLine { .. } | Command::SheetText { .. } | Command::SheetTable { .. } | Command::SheetTablePaste { .. } | Command::SheetTrim { .. } | Command::SheetExtend { .. } | Command::SheetOffset { .. } |
                 Command::SheetDuplicate { .. } | Command::SheetOrder { .. }

@@ -13,6 +13,7 @@ use crate::openings::{self, Scope};
 use std::collections::BTreeSet;
 use anyhow::{anyhow, bail, Result};
 use glam::{DMat4, DVec3};
+use viewmath::opening::NoFit;
 use serde_json::{json, Map, Value};
 
 /// Sizes a door or window may have, in metres: (width, height) ranges, and the highest sill.
@@ -175,7 +176,7 @@ impl Model {
             ROUGH_KIND => "Rough opening",
             _ => "Window",
         };
-        self.definitions.insert(id, Definition { name: name.to_string(), model: std::sync::Arc::new(e.model), attrs: Default::default(), source: Some(src), cuts: true, face_me: false });
+        self.definitions.insert(id, Definition { name: name.to_string(), model: std::sync::Arc::new(e.model), attrs: Default::default(), source: Some(src), cuts: true, face_me: false, cut: None });
         Ok(id)
     }
 
@@ -225,15 +226,12 @@ impl Model {
     /// Where a `w` x `h` opening goes on `side`, centred at `centre` along the wall (moved along to fit) and `up`
     /// above the wall's foot.
     fn opening_frame(side: &Side, kind: &str, centre: f64, w: f64, h: f64, up: f64) -> Result<DMat4> {
-        let (a0, a1) = side.fit;
-        if w > a1 - a0 - 1e-3 {
-            bail!("that {kind} is wider than the wall ({:.2} m)", a1 - a0);
-        }
-        let z0 = side.z.0 + up;
-        if z0 + h > side.z.1 - 1e-3 {
-            bail!("that {kind} doesn't fit under the top of the wall ({:.2} m tall)", side.z.1 - side.z.0);
-        }
-        let left = (centre - w / 2.0).clamp(a0, a1 - w);
+        let (left, z0) = match viewmath::opening::place(side.fit, side.z, centre, w, h, up) {
+            Ok(at) => at,
+            Err(NoFit::Wide(have)) => bail!("that {kind} is wider than the wall ({have:.2} m)"),
+            Err(NoFit::Tall(have)) => bail!("that {kind} doesn't fit under the top of the wall ({have:.2} m tall)"),
+            Err(NoFit::NotUpright) => bail!("click the side of a wall: doors and windows go in upright faces"),
+        };
         let origin = side.plane + side.along * (left - side.plane.dot(side.along)) + DVec3::Z * (z0 - side.plane.z);
         // the component is drawn facing -Y with its back on y = 0: -Y goes out of the wall
         Ok(DMat4::from_cols(side.along.extend(0.0), (-side.n).extend(0.0), DVec3::Z.extend(0.0), origin.extend(1.0)))
@@ -382,17 +380,19 @@ impl Model {
     pub(crate) fn cut_where_they_lie(&mut self, ids: &[Id]) -> Result<()> {
         let outlines: Vec<(Id, Vec<DVec3>)> = ids.iter().filter_map(|&id| Some((id, self.cutting_outline(id)?))).collect();
         let scope = Scope::around(self, outlines.iter().map(|(_, outline)| outline));
-        for (id, outline) in &outlines {
-            crate::deadline::poll();
-            // before the host is looked for: a copy half in another opening's hole has none under its middle
-            self.refuse_clash(*id, outline, &scope)?;
-            let Some(host) = openings::host_under(self, &scope, outline) else { continue };
-            self.check_unlocked(&[host])?;
-            let i = &self.instances[id];
-            let (model, t) = (self.definitions[&i.def].model.clone(), i.transform);
-            openings::cut(self, &model, t, host)?;
-        }
-        Ok(())
+        scope.only_near(self, |m| {
+            for (id, outline) in &outlines {
+                crate::deadline::poll();
+                // before the host is looked for: a copy half in another opening's hole has none under its middle
+                m.refuse_clash(*id, outline, &scope)?;
+                let Some(host) = openings::host_under(m, &scope, outline) else { continue };
+                m.check_unlocked(&[host])?;
+                let i = &m.instances[id];
+                let (model, t) = (m.definitions[&i.def].model.clone(), i.transform);
+                openings::cut(m, &model, t, host)?;
+            }
+            Ok(())
+        })
     }
 
     /// Rebuild `walls` (from `cuts_before`, after the components moved or were deleted) with every opening cut where

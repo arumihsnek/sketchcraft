@@ -25,7 +25,7 @@ impl Engine {
     }
 
     /// How a saved sheet prints: its paper, project name, notes and blueprint look (from the sheet's own fields).
-    fn sheet_look(&self, sheet: Id) -> Result<(String, String, Vec<String>, bool, f64, f64)> {
+    pub(super) fn sheet_look(&self, sheet: Id) -> Result<(String, String, Vec<String>, bool, f64, f64)> {
         let Some(s) = self.model.sheets.get(&sheet) else { bail!("no sheet {sheet} (sheets_info lists them)") };
         let known = crate::layout::sheet_mm(&s.paper.name).ok().filter(|(w, h)| (w - s.paper.w_mm).abs() < 0.5 && (h - s.paper.h_mm).abs() < 0.5);
         let Some((w, h)) = known else { bail!("sheet {sheet} is {} x {} mm, not a standard size the drawing knows", s.paper.w_mm, s.paper.h_mm) };

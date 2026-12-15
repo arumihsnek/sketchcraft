@@ -62,7 +62,7 @@ pub struct Edge {
     pub seam: bool,
 }
 
-fn is_false(b: &bool) -> bool {
+pub(crate) fn is_false(b: &bool) -> bool {
     !*b
 }
 
@@ -248,6 +248,9 @@ pub struct Group {
     /// while it is open for editing, and they move with it. None: it draws on the axes of what it sits in (#266).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub axes: Option<[[f64; 3]; 3]>,
+    /// how the cut plan cuts it: edge banding, grain, or not at all (`cut_part`)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cut: Option<crate::cutplan::PartMarks>,
 }
 
 /// A model file written before 0.3.6 holds the absolute path of the library file; keep only its name,
@@ -283,6 +286,9 @@ pub struct Definition {
     /// people and trees, like SketchUp's scale figure). Drawn facing -y.
     #[serde(default, skip_serializing_if = "is_false")]
     pub face_me: bool,
+    /// how the cut plan cuts every placement of it (`cut_part`)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cut: Option<crate::cutplan::PartMarks>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -422,12 +428,67 @@ pub struct Material {
     /// glows (a lamp, a screen): how bright, 0..100
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "unit_range::emission")]
     pub emission: Option<f32>,
+    /// pictures that vary the finish across the surface (a free PBR set: roughness, metalness, normal)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub maps: Option<PbrMaps>,
+}
+
+/// A Radiance .hdr picture (equirectangular) the photoreal renders are lit by: see `hdri`. The picture is kept in the file as
+/// base64 text, so the model is self-contained.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Hdri {
+    /// the .hdr file, base64 (shared, so an undo step keeps it without copying it)
+    pub data: std::sync::Arc<str>,
+    /// degrees the picture is turned counter-clockwise (seen from above)
+    #[serde(default, deserialize_with = "unit_range::rotation")]
+    pub rotation: f32,
+    /// how strong its light is: 0 .. `hdri::MAX_STRENGTH`, 1 as the picture says
+    #[serde(default = "one", deserialize_with = "unit_range::hdri_strength")]
+    pub strength: f32,
+}
+
+/// The most a normal map's bumps are scaled by.
+pub const MAX_NORMAL_STRENGTH: f32 = 4.0;
+
+/// The pictures of a PBR set that sit on top of a material's colour and finish, each a PNG or JPEG data: URL laid the
+/// way the material's own picture is (so a set's colour, roughness and normal pictures line up). Roughness is read from
+/// the picture's green channel (a grey picture is the same in all of them), metalness from its blue, the normal map as
+/// a tangent-space RGB picture (OpenGL, +Y up); each is multiplied into the material's scalar `roughness`/`metalness`
+/// (none: 1) so the scalar still dials the set up or down.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PbrMaps {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub roughness: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metalness: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub normal: Option<String>,
+    /// how strongly the normal map bends the surface: 0 flat .. 4; 1 as drawn
+    #[serde(default = "one", skip_serializing_if = "is_one", deserialize_with = "unit_range::normal_strength")]
+    pub normal_strength: f32,
+}
+
+impl Default for PbrMaps {
+    fn default() -> Self {
+        PbrMaps { roughness: None, metalness: None, normal: None, normal_strength: 1.0 }
+    }
+}
+
+impl PbrMaps {
+    pub fn is_empty(&self) -> bool {
+        self.roughness.is_none() && self.metalness.is_none() && self.normal.is_none()
+    }
+
+    /// The pictures it holds, with the name each goes by in messages.
+    fn pictures_mut(&mut self) -> [(&'static str, &mut Option<String>); 3] {
+        [("roughness map", &mut self.roughness), ("metalness map", &mut self.metalness), ("normal map", &mut self.normal)]
+    }
 }
 
 impl Default for Material {
     fn default() -> Self {
         // solid unless asked: a derived default would make new materials invisible
-        Material { color: [0.8, 0.8, 0.8], texture: None, opacity: 1.0, roughness: None, metalness: None, glass: None, emission: None }
+        Material { color: [0.8, 0.8, 0.8], texture: None, opacity: 1.0, roughness: None, metalness: None, glass: None, emission: None, maps: None }
     }
 }
 
@@ -482,6 +543,9 @@ pub struct Model {
     /// the ready-made setting it's in ("studio" lights renders differently)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub environment: Option<String>,
+    /// an HDRI the renders are lit by (and that shows behind the model) in place of the plain sky
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hdri: Option<Hdri>,
     /// a color per tag (for Color by tag)
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty", deserialize_with = "unit_range::colours")]
     pub tag_colors: BTreeMap<String, [f32; 3]>,
@@ -859,6 +923,11 @@ impl Lookup {
         Some(out)
     }
 
+    /// The edge between `a` and `b` is being removed: it is no longer found (an edge made later between them is).
+    pub(crate) fn drop_edge(&mut self, a: Id, b: Id) {
+        self.ends.remove(&(a.min(b), a.max(b)));
+    }
+
     fn edge(&mut self, m: &Model, a: Id, b: Id) -> Option<Id> {
         for (&id, e) in m.edges.range(Self::after(self.edges_to)) {
             self.ends.entry((e.a.min(e.b), e.a.max(e.b))).or_insert(id);
@@ -873,6 +942,9 @@ struct Root {
     defs: BTreeSet<Id>,
     materials: BTreeSet<String>,
 }
+
+/// Two faces this close in area (as a share) count as the same size when erasing the edge between them.
+const SAME_SIZE: f64 = 1e-4;
 
 impl Model {
     pub(crate) fn new_id(&mut self) -> Id {
@@ -1349,11 +1421,18 @@ impl Model {
         let (u, v) = geom::basis(geom::newell(&fp));
         let ring3 = |pts: &[DVec3]| -> LineString<f64> { LineString::from(geom::to2d(pts, u, v).iter().map(|p| Coord { x: p.x, y: p.y }).collect::<Vec<_>>()) };
         let cpoly = MultiPolygon::new(region.iter().map(|(o, hs)| Polygon::new(ring3(o), hs.iter().map(|h| ring3(h)).collect())).collect());
-        self.carve(pid, &cpoly, near)
+        let look = &mut Lookup::default();
+        let (outline, group) = self.carve_apart(pid, &cpoly, near, look)?;
+        // the boolean re-traces the whole outline, so a corner in line anywhere along it (where a neighbouring face
+        // still has one) can be gone: put those back over the whole face, not only near the cut
+        self.mend_with(&outline, group, look)
     }
 
-    /// `subtract_region` for a region already in the 2D basis of the face's plane.
-    fn carve(&mut self, pid: Id, cpoly: &geo::MultiPolygon<f64>, near: &[Id]) -> Result<()> {
+    /// `subtract_region` for a region already in the 2D basis of the face's plane, without mending the corners along
+    /// the faces round it (the caller does, once, after carving all it carves). Returns the face's outline as it was, and its group.
+    /// `look` finds the points and lines there already are without going over all of them (a command carving many
+    /// faces keeps one between them).
+    fn carve_apart(&mut self, pid: Id, cpoly: &geo::MultiPolygon<f64>, near: &[Id], look: &mut Lookup) -> Result<(Vec<DVec3>, Option<Id>)> {
         self.check_deadline()?;
         use geo::BooleanOps;
         let parent = self.faces[&pid].clone();
@@ -1361,26 +1440,23 @@ impl Model {
         let ppoly = self.poly2d(&parent, geom::newell(&fp));
         let result = ppoly.difference(cpoly);
 
-        let pieces = self.pieces_of(&parent, &result, near);
+        let pieces = self.pieces_of(&parent, &result, near, look)?;
         self.faces.remove(&pid);
         let mut first = true;
         for piece in pieces {
             if first {
-                for l in piece.loops().cloned().collect::<Vec<_>>() {
-                    for (a, b) in pairs(&l) {
-                        self.edge(a, b);
+                for l in piece.loops() {
+                    for (a, b) in pairs(l) {
+                        self.edge_with(a, b, look);
                     }
                 }
                 self.faces.insert(pid, piece); // keep the id stable
                 first = false;
             } else {
-                self.insert_face(piece);
+                self.insert_face_with(piece, look);
             }
         }
-        // the boolean re-traces the whole outline, so a corner in line anywhere along it (where a neighbouring face
-        // still has one) can be gone: put those back over the whole face, not only near the cut
-        self.mend_t_junctions(&fp, parent.group)?;
-        Ok(())
+        Ok((fp, parent.group))
     }
 
     /// `f` as a polygon in the 2D basis of the plane with normal `n`.
@@ -1421,30 +1497,31 @@ impl Model {
         if hits.is_empty() {
             return Ok(None);
         }
+        let look = &mut Lookup::default();
         let mut near: Vec<Id> = mine.outer.clone();
         let mut made: Vec<Face> = Vec::new();
         let mut covered = MultiPolygon::new(vec![]);
         for (pid, inter) in &hits {
             let theirs: Vec<Id> = self.faces[pid].loops().flatten().copied().collect();
-            made.extend(self.pieces_of(&mine, inter, &theirs));
+            made.extend(self.pieces_of(&mine, inter, &theirs, look)?);
             near.extend(theirs);
             covered = covered.union(inter);
         }
         let rest = MultiPolygon::new(vec![mpoly.clone()]).difference(&covered);
-        let outside = self.pieces_of(&mine, &rest, &near);
+        let outside = self.pieces_of(&mine, &rest, &near, look)?;
         for (pid, inter) in &hits {
-            self.carve(*pid, inter, &mine.outer)?;
+            self.carve_apart(*pid, inter, &mine.outer, look)?;
         }
-        let ids: Vec<Id> = outside.into_iter().chain(made).map(|f| self.insert_face(f)).collect();
+        let ids: Vec<Id> = outside.into_iter().chain(made).map(|f| self.insert_face_with(f, look)).collect();
         let around: Vec<DVec3> = self.pts(&near);
-        self.mend_t_junctions(&around, group)?;
+        self.mend_with(&around, group, look)?;
         Ok(ids.first().copied())
     }
 
     /// The faces of `result` (polygons on `parent`'s plane, from a boolean in the 2D basis of that plane), made of
     /// vertices already there where they land on one of `parent`'s or `near`, else new ones. They take `parent`'s
     /// material and group; nothing is inserted yet.
-    fn pieces_of(&mut self, parent: &Face, result: &geo::MultiPolygon<f64>, near: &[Id]) -> Vec<Face> {
+    fn pieces_of(&mut self, parent: &Face, result: &geo::MultiPolygon<f64>, near: &[Id], look: &mut Lookup) -> Result<Vec<Face>> {
         let fp = self.pts(&parent.outer);
         let n = geom::newell(&fp);
         let (u, v) = geom::basis(n);
@@ -1462,7 +1539,7 @@ impl Model {
             let q = glam::DVec2::new(p.dot(u), p.dot(v));
             known.entry(cell(q)).or_default().push((q, *id));
         }
-        let mut to_ids = |m: &mut Model, ls: &geo::LineString<f64>, ccw: bool| -> Vec<Id> {
+        let mut to_ids = |m: &mut Model, ls: &geo::LineString<f64>, ccw: bool| -> Result<Vec<Id>> {
             let mut pts2: Vec<glam::DVec2> = ls.coords().map(|c| glam::DVec2::new(c.x, c.y)).collect();
             if pts2.len() > 1 && pts2.first() == pts2.last() {
                 pts2.pop();
@@ -1474,16 +1551,15 @@ impl Model {
                 .iter()
                 .map(|q| {
                     if let Some(id) = find(&known, *q) {
-                        id
-                    } else {
-                        let id = m.vertex_in(u * q.x + v * q.y + n * depth, parent.group);
-                        known.entry(cell(*q)).or_default().push((*q, id));
-                        id
+                        return Ok(id);
                     }
+                    let id = m.vertex_with(u * q.x + v * q.y + n * depth, parent.group, look)?;
+                    known.entry(cell(*q)).or_default().push((*q, id));
+                    Ok(id)
                 })
-                .collect();
+                .collect::<Result<_>>()?;
             ids.dedup();
-            ids
+            Ok(ids)
         };
         // corners in a row that are at one spot (two vertices a hair apart, from a boolean on decimal sizes) are one
         // corner, and a loop with no area left is no loop: either would leave a sliver with edges nothing else uses
@@ -1529,21 +1605,105 @@ impl Model {
         };
         let mut pieces = Vec::new();
         for poly in result.0.iter() {
-            let outer = to_ids(self, poly.exterior(), true);
+            let outer = to_ids(self, poly.exterior(), true)?;
             let outer = tidy(self, outer);
             let mut holes = Vec::new();
             for h in poly.interiors() {
-                let h = to_ids(self, h, false);
+                let h = to_ids(self, h, false)?;
                 let h = tidy(self, h);
                 if !h.is_empty() {
                     holes.push(h);
                 }
             }
-            if outer.len() >= 3 {
+            if outer.len() < 3 {
+                continue;
+            }
+            for (outer, holes) in self.part_where_touching(outer, holes, u, v) {
                 pieces.push(Face { outer, holes, material: parent.material.clone(), group: parent.group, ..Default::default() });
             }
         }
-        pieces
+        Ok(pieces)
+    }
+
+    /// An outline and its holes as whole faces: where the shape is cut through along a side, leaving a strip of no
+    /// width (a corner of what was cut out lies on that side, and a boolean's rounding leaves the two sides of the cut
+    /// as one outline, or as a hole along the outline), the strip goes and the parts either side are faces of their
+    /// own. Anything else comes back as it was.
+    fn part_where_touching(&self, outer: Vec<Id>, holes: Vec<Vec<Id>>, u: DVec3, v: DVec3) -> Vec<(Vec<Id>, Vec<Vec<Id>>)> {
+        let flat = |id: Id| { let p = self.p(id); glam::DVec2::new(p.dot(u), p.dot(v)) };
+        // the corners from left to right, so a side looks only at those it passes
+        let mut corners: Vec<(glam::DVec2, Id)> = outer.iter().chain(holes.iter().flatten()).map(|&id| (flat(id), id)).collect();
+        corners.sort_by(|a, b| a.0.x.total_cmp(&b.0.x).then(a.1.cmp(&b.1)));
+        corners.dedup_by_key(|c| c.1);
+        let mut touching = false;
+        // every side, in pieces from corner to corner
+        let mut sides: Vec<(Id, Id)> = Vec::with_capacity(corners.len());
+        for (a, b) in std::iter::once(&outer).chain(&holes).flat_map(|l| pairs(l)) {
+            crate::deadline::poll();
+            let (pa, pb) = (flat(a), flat(b));
+            let ab = pb - pa;
+            let (lo, hi) = (pa.x.min(pb.x) - WELD, pa.x.max(pb.x) + WELD);
+            let mut on: Vec<(f64, Id)> = corners[corners.partition_point(|c| c.0.x < lo)..]
+                .iter()
+                .take_while(|c| c.0.x <= hi)
+                .filter(|c| c.1 != a && c.1 != b)
+                .filter_map(|&(p, id)| {
+                    let t = (p - pa).dot(ab) / ab.length_squared();
+                    (t > 1e-9 && t < 1.0 - 1e-9 && (pa + ab * t).distance(p) < WELD).then_some((t, id))
+                })
+                .collect();
+            on.sort_by(|x, y| x.0.total_cmp(&y.0));
+            touching |= !on.is_empty();
+            let mut from = a;
+            for id in on.into_iter().map(|x| x.1).chain([b]) {
+                sides.push((from, id));
+                from = id;
+            }
+        }
+        let all: std::collections::HashSet<(Id, Id)> = sides.iter().copied().collect();
+        if !touching && !sides.iter().any(|&(a, b)| all.contains(&(b, a))) {
+            return vec![(outer, holes)];
+        }
+        // a side run both ways has nothing between: what is left is walked round, always keeping to the same part
+        let mut next: BTreeMap<Id, Vec<Id>> = BTreeMap::new();
+        for &(a, b) in sides.iter().filter(|&&(a, b)| !all.contains(&(b, a))) {
+            next.entry(a).or_default().push(b);
+        }
+        let (mut outers, mut inners): (Vec<Vec<Id>>, Vec<Vec<Id>>) = (vec![], vec![]);
+        while let Some(start) = next.iter().find(|(_, to)| !to.is_empty()).map(|(&k, _)| k) {
+            let (mut at, mut to) = (start, next.get_mut(&start).and_then(Vec::pop));
+            let first = to;
+            let mut ring = vec![];
+            while let Some(b) = to {
+                ring.push(at);
+                // of the ways on, the first one clockwise from the way back
+                let back = flat(at) - flat(b);
+                let ways = next.entry(b).or_default();
+                if b == start && (ways.is_empty() || first.is_none()) {
+                    break;
+                }
+                let turn = |id: Id| { let d = flat(id) - flat(b); let t = (-back.perp_dot(d)).atan2(back.dot(d)); if t <= 1e-12 { t + std::f64::consts::TAU } else { t } };
+                let best = (0..ways.len()).min_by(|&i, &j| turn(ways[i]).total_cmp(&turn(ways[j])));
+                // back at the start, and the way on from here is the one it set out by
+                if b == start && first.is_some_and(|f| best.is_none_or(|i| turn(f) < turn(ways[i]))) {
+                    break;
+                }
+                (at, to) = (b, best.map(|i| ways.swap_remove(i)));
+            }
+            let area = geom::signed_area(&ring.iter().map(|&id| flat(id)).collect::<Vec<_>>());
+            if ring.len() >= 3 && area.abs() >= 1e-9 {
+                if area > 0.0 { outers.push(ring) } else { inners.push(ring) }
+            }
+        }
+        let mut parts: Vec<(Vec<Id>, Vec<Vec<Id>>)> = outers.into_iter().map(|o| (o, vec![])).collect();
+        for h in inners {
+            let within = |o: &[Id]| { let o: Vec<_> = o.iter().map(|&id| flat(id)).collect(); h.iter().any(|&id| geom::inside(flat(id), &o)) };
+            let i = parts.iter().position(|(o, _)| within(o)).unwrap_or(0);
+            if let Some(p) = parts.get_mut(i) {
+                p.1.push(h);
+            }
+        }
+        parts
     }
 
     /// Take the area of polygon `quad` out of every face of the active group lying in its plane (a doorway's foot
@@ -1892,6 +2052,11 @@ impl Model {
     /// Vertices of `group` inside the box around `pts` that lie in the middle of a face's edge there become corners of
     /// that face, and the edge is split at them (keeping its style), so every edge is shared whole by its two faces.
     fn mend_t_junctions(&mut self, pts: &[DVec3], group: Option<Id>) -> Result<()> {
+        self.mend_with(pts, group, &mut Lookup::default())
+    }
+
+    /// `mend_t_junctions`, finding the lines of the faces it splits through `look`.
+    fn mend_with(&mut self, pts: &[DVec3], group: Option<Id>, look: &mut Lookup) -> Result<()> {
         let (mut lo, mut hi) = (DVec3::splat(f64::MAX), DVec3::splat(f64::MIN));
         for p in pts {
             lo = lo.min(*p);
@@ -1927,6 +2092,45 @@ impl Model {
             })
             .map(|(&id, _)| id)
             .collect();
+        // the vertices lying on the line from `a` to `b`, between its ends, in order
+        let along = |m: &Model, a: Id, b: Id, skip: &dyn Fn(Id) -> bool| -> Vec<Id> {
+            let (pa, pb) = (m.p(a), m.p(b));
+            let ab = pb - pa;
+            let len2 = ab.length_squared();
+            if len2 < WELD * WELD {
+                return vec![];
+            }
+            // the cells the edge's box covers (an edge longer than the whole box is clipped to it)
+            // one cell more each way: a vertex within the weld distance of the edge can sit just across a cell's side
+            let (c0, c1) = (cell(pa.min(pb).max(lo)), cell(pa.max(pb).min(hi)));
+            let (c0, c1) = ((c0.0 - 1, c0.1 - 1, c0.2 - 1), (c1.0 + 1, c1.1 + 1, c1.2 + 1));
+            let mut cand: Vec<usize> = Vec::new();
+            if (c1.0 - c0.0 + 1) * (c1.1 - c0.1 + 1) * (c1.2 - c0.2 + 1) <= 4096 {
+                for x in c0.0..=c1.0 {
+                    for y in c0.1..=c1.1 {
+                        for z in c0.2..=c1.2 {
+                            if let Some(v) = grid.get(&(x, y, z)) {
+                                cand.extend(v);
+                            }
+                        }
+                    }
+                }
+            } else {
+                cand.extend(0..verts.len());
+            }
+            let mut on: Vec<(f64, Id)> = cand
+                .into_iter()
+                .map(|i| &verts[i])
+                .filter(|(id, _)| *id != a && *id != b && !skip(*id))
+                .filter_map(|(id, p)| {
+                    let t = (*p - pa).dot(ab) / len2;
+                    (t > 1e-9 && t < 1.0 - 1e-9 && (pa + ab * t).distance(*p) < WELD).then_some((t, *id))
+                })
+                .collect();
+            on.sort_by(|x, y| x.0.total_cmp(&y.0));
+            on.dedup_by_key(|x| x.1);
+            on.into_iter().map(|x| x.1).collect()
+        };
         for fid in near {
             self.check_deadline()?;
             let face = self.faces[&fid].clone();
@@ -1939,43 +2143,8 @@ impl Model {
                     // a face with a great many corners beside a big cut is real work: the time limit is kept here too
                     crate::deadline::poll();
                     out.push(a);
-                    let (pa, pb) = (m.p(a), m.p(b));
-                    let ab = pb - pa;
-                    let len2 = ab.length_squared();
-                    if len2 < WELD * WELD {
-                        continue;
-                    }
-                    // the cells the edge's box covers (an edge longer than the whole box is clipped to it)
-                    // one cell more each way: a vertex within the weld distance of the edge can sit just across a cell's side
-                    let (c0, c1) = (cell(pa.min(pb).max(lo)), cell(pa.max(pb).min(hi)));
-                    let (c0, c1) = ((c0.0 - 1, c0.1 - 1, c0.2 - 1), (c1.0 + 1, c1.1 + 1, c1.2 + 1));
-                    let mut cand: Vec<usize> = Vec::new();
-                    if (c1.0 - c0.0 + 1) * (c1.1 - c0.1 + 1) * (c1.2 - c0.2 + 1) <= 4096 {
-                        for x in c0.0..=c1.0 {
-                            for y in c0.1..=c1.1 {
-                                for z in c0.2..=c1.2 {
-                                    if let Some(v) = grid.get(&(x, y, z)) {
-                                        cand.extend(v);
-                                    }
-                                }
-                            }
-                        }
-                    } else {
-                        cand.extend(0..verts.len());
-                    }
-                    let mut on: Vec<(f64, Id)> = cand
-                        .into_iter()
-                        .map(|i| &verts[i])
-                        .filter(|(id, _)| *id != a && *id != b && !mine.contains(id))
-                        .filter_map(|(id, p)| {
-                            let t = (*p - pa).dot(ab) / len2;
-                            (t > 1e-9 && t < 1.0 - 1e-9 && (pa + ab * t).distance(*p) < WELD).then_some((t, *id))
-                        })
-                        .collect();
-                    if !on.is_empty() {
-                        on.sort_by(|x, y| x.0.total_cmp(&y.0));
-                        on.dedup_by_key(|x| x.1);
-                        let mid: Vec<Id> = on.iter().map(|x| x.1).collect();
+                    let mid = along(m, a, b, &|id| mine.contains(&id));
+                    if !mid.is_empty() {
                         out.extend(&mid);
                         splits.push((a, b, mid));
                         changed = true;
@@ -1993,21 +2162,62 @@ impl Model {
             f.holes = holes;
             // the edge record splits the same way, its style kept
             for (a, b, mid) in splits {
-                let chain: Vec<Id> = std::iter::once(a).chain(mid).chain(std::iter::once(b)).collect();
-                let old = self.find_edge(a, b).and_then(|id| self.edges.remove(&id));
-                for w in chain.windows(2) {
-                    if self.find_edge(w[0], w[1]).is_none() {
-                        let id = self.new_id();
-                        let e = match &old {
-                            Some(o) => Edge { a: w[0], b: w[1], ..o.clone() },
-                            None => Edge { a: w[0], b: w[1], group, ..Default::default() },
-                        };
-                        self.edges.insert(id, e);
-                    }
+                self.split_line(a, b, &mid, look);
+            }
+        }
+        // a line no face runs along whole any more (the faces either side were cut at new corners on it) is those pieces too
+        let spot = |id: Id| self.vertices.get(&id).map(|v| v.p);
+        let mut lines: Vec<(Id, Id, Vec<Id>)> = Vec::new();
+        for (k, e) in self.edges.values().filter(|e| e.group == group).enumerate() {
+            if k % 1024 == 0 {
+                self.check_deadline()?;
+            }
+            // (a damaged file can have a line to a point that isn't there)
+            let (Some(a), Some(b)) = (spot(e.a), spot(e.b)) else { continue };
+            if a.min(b).cmple(hi).all() && a.max(b).cmpge(lo).all() {
+                let mid = along(self, e.a, e.b, &|_| false);
+                if !mid.is_empty() {
+                    lines.push((e.a, e.b, mid));
+                }
+            }
+        }
+        if !lines.is_empty() {
+            let used: HashSet<(Id, Id)> = self.faces.values().filter(|f| f.group == group).flat_map(|f| f.loops()).flat_map(|l| pairs(l)).map(|(a, b)| (a.min(b), a.max(b))).collect();
+            for (a, b, mid) in lines {
+                if !used.contains(&(a.min(b), a.max(b))) {
+                    self.split_line(a, b, &mid, look);
                 }
             }
         }
         Ok(())
+    }
+
+    /// The line from `a` to `b` becomes lines through `mid`, each with its style. One already there keeps its own,
+    /// unless it has none and is newer (a cut just made it along the old line).
+    fn split_line(&mut self, a: Id, b: Id, mid: &[Id], look: &mut Lookup) {
+        let group = self.vertices.get(&a).and_then(|v| v.group);
+        let chain: Vec<Id> = std::iter::once(a).chain(mid.iter().copied()).chain(std::iter::once(b)).collect();
+        let old = self.find_edge_with(a, b, look).and_then(|id| Some((id, self.edges.remove(&id)?)));
+        look.drop_edge(a, b);
+        for w in chain.windows(2) {
+            let styled = |a: Id, b: Id| match &old {
+                Some((_, o)) => Edge { a, b, ..o.clone() },
+                None => Edge { a, b, group, ..Default::default() },
+            };
+            match self.find_edge_with(w[0], w[1], look) {
+                None => {
+                    let e = styled(w[0], w[1]);
+                    let id = self.new_id();
+                    self.edges.insert(id, e);
+                }
+                Some(id) if old.as_ref().is_some_and(|(was, _)| id > *was) => {
+                    if let Some(e) = self.edges.get_mut(&id).filter(|e| **e == Edge { a: e.a, b: e.b, group: e.group, ..Default::default() }) {
+                        *e = styled(e.a, e.b);
+                    }
+                }
+                Some(_) => {}
+            }
+        }
     }
 
     /// `fid` lies on faces of its group that face the other way, only partly (cuts side by side: a pocket beside a
@@ -2373,6 +2583,10 @@ impl Model {
                 self.annotations.remove(i);
             } else if self.instances.remove(id).is_some() {
                 // component placement removed; its definition stays in the library
+            } else if let Some(i) = self.guides.iter().position(|g| g.id == *id) {
+                // one construction guide (#732); the others stay
+                self.guides.remove(i);
+                self.photo_guides.retain(|p| p != id);
             } else if self.groups.contains_key(id) {
                 gone_groups.push(*id);
             } else {
@@ -2404,7 +2618,7 @@ impl Model {
 
     /// Merge faces `a` and `b` into one when they lie flat together: the same plane, the same side out, the same group
     /// and the same visibility. Every side the two share leaves the outline; the edges themselves stay as lines, as in
-    /// SketchUp. The bigger face keeps its id, material and picture placement; per-corner data (texture coordinates,
+    /// SketchUp. The bigger face (the older, when they are the same size) keeps its id, material and picture placement; per-corner data (texture coordinates,
     /// vertex colours) carries over when both faces have it. Returns None, changing nothing, when the faces don't lie
     /// flat together or the merged outline isn't one face (it would pass a corner twice, or have two outlines).
     pub(crate) fn heal(&mut self, a: Id, b: Id, edge: (Id, Id)) -> Option<Healed> {
@@ -2454,7 +2668,9 @@ impl Model {
         if outers.len() != 1 {
             return None;
         }
-        let (keep, gone) = if self.face_area(a) >= self.face_area(b) { (a, b) } else { (b, a) };
+        // of two the same size (the last digits are rounding), the older one: a script has to be able to tell which is left
+        let (old, new) = (a.min(b), a.max(b));
+        let (keep, gone) = if self.face_area(new) > self.face_area(old) * (1.0 + SAME_SIZE) { (new, old) } else { (old, new) };
         let old = self.faces.remove(&gone)?;
         let gone_sides = old.loops().flat_map(|l| pairs(l)).map(|(x, y)| (x.min(y), x.max(y))).collect();
         let kept = self.faces[&keep].clone();
@@ -2625,7 +2841,7 @@ impl Model {
                         r
                     });
                     let axes = g.axes.map(|[o, x, y]| [(DVec3::from(o) + by).to_array(), x, y]);
-                    self.groups.insert(new, Group { name: name.unwrap_or_else(|| format!("{} copy", g.name)), tag: g.tag.clone(), hidden: false, parent, locked: false, recipe, axes });
+                    self.groups.insert(new, Group { name: name.unwrap_or_else(|| format!("{} copy", g.name)), tag: g.tag.clone(), hidden: false, parent, locked: false, recipe, axes, cut: g.cut.clone() });
                     if let Some(p) = parent {
                         index.kids.entry(p).or_default().push(new);
                     }
@@ -2720,7 +2936,7 @@ impl Model {
     /// Anything `clamp_colours` would change, here or in a definition at any depth.
     fn colours_out_of_range(&self) -> bool {
         let off = |x: f32| !(0.0..=1.0).contains(&x);
-        self.materials.values().any(|m| m.color.iter().any(|c| off(*c)) || off(m.opacity) || m.roughness.is_some_and(off) || m.metalness.is_some_and(off) || m.emission.is_some_and(|e| !(0.0..=100.0).contains(&e)))
+        self.materials.values().any(|m| m.color.iter().any(|c| off(*c)) || off(m.opacity) || m.roughness.is_some_and(off) || m.metalness.is_some_and(off) || m.emission.is_some_and(|e| !(0.0..=100.0).contains(&e)) || m.maps.as_ref().is_some_and(|k| !(0.0..=MAX_NORMAL_STRENGTH).contains(&k.normal_strength)))
             || self.tag_colors.values().any(|c| c.iter().any(|x| off(*x)))
             || self.definitions.values().any(|d| d.model.colours_out_of_range())
     }
@@ -2735,6 +2951,9 @@ impl Model {
                 *x = x.filter(|v| !v.is_nan()).map(|v| v.clamp(0.0, 1.0));
             }
             m.emission = m.emission.filter(|v| !v.is_nan()).map(|v| v.clamp(0.0, 100.0));
+            if let Some(k) = &mut m.maps {
+                k.normal_strength = if k.normal_strength.is_nan() { 1.0 } else { k.normal_strength.clamp(0.0, MAX_NORMAL_STRENGTH) };
+            }
         };
         self.materials.values_mut().for_each(fix);
         for c in self.tag_colors.values_mut() {
@@ -3547,7 +3766,7 @@ impl Model {
         }
         // a colour or finish that isn't a number would be saved as null, and the file would not open again
         let fin = |x: f32| x.is_finite();
-        let mat_ok = |m: &Material| m.color.iter().all(|&c| fin(c)) && fin(m.opacity) && m.roughness.is_none_or(fin) && m.metalness.is_none_or(fin) && m.emission.is_none_or(fin);
+        let mat_ok = |m: &Material| m.color.iter().all(|&c| fin(c)) && fin(m.opacity) && m.roughness.is_none_or(fin) && m.metalness.is_none_or(fin) && m.emission.is_none_or(fin) && m.maps.as_ref().is_none_or(|k| fin(k.normal_strength));
         if !self.materials.values().all(mat_ok) || !self.definitions.values().all(|d| d.model.materials.values().all(mat_ok)) {
             return bad("a material's colour");
         }
@@ -3668,7 +3887,7 @@ impl Model {
     /// Whether this model, or a component inside it at any depth (up to `MAX_NEST`), holds a picture over the limits.
     fn has_oversize_picture(&self, depth: usize) -> bool {
         let bad = |d: &str| crate::safety::picture_too_big(d).is_some();
-        self.materials.values().any(|m| m.texture.as_ref().is_some_and(|t| bad(&t.data)))
+        self.materials.values().any(|m| m.texture.as_ref().is_some_and(|t| bad(&t.data)) || m.maps.as_ref().is_some_and(|k| [&k.roughness, &k.metalness, &k.normal].into_iter().flatten().any(|d| bad(d))))
             || self.views.iter().any(|v| v.photo.as_deref().is_some_and(bad))
             || (depth < crate::nesting::MAX_NEST && self.definitions.values().any(|d| d.model.has_oversize_picture(depth + 1)))
     }
@@ -3681,6 +3900,19 @@ impl Model {
                 m.texture = None;
                 out.push(format!("texture {k}: {w} x {h} pixels"));
             }
+            if let Some(maps) = m.maps.as_mut() {
+                for (what, slot) in maps.pictures_mut() {
+                    if let Some((w, h)) = slot.as_deref().and_then(bad) {
+                        *slot = None;
+                        out.push(format!("{what} of {k}: {w} x {h} pixels"));
+                    }
+                }
+            }
+        }
+        // a file from outside may hold an HDRI over the size a command takes (the renders read it with the same limits)
+        if let Some(Err(e)) = self.hdri.as_ref().map(|h| crate::hdri::decode_data(&h.data).and_then(|b| crate::hdri::size(&b))) {
+            self.hdri = None;
+            out.push(format!("HDRI: {e}"));
         }
         for v in self.views.iter_mut() {
             if let Some((w, h)) = v.photo.as_deref().and_then(bad) {
@@ -3720,14 +3952,6 @@ impl Model {
         format!("placements {}, components {}, everything else {}", mb(places), mb(comps), mb(all.saturating_sub(places + comps)))
     }
 
-    /// Bytes of bulk data the model holds: texture images, photos on views, scan points (components' own too).
-    pub fn bulk_bytes(&self) -> usize {
-        let tex: usize = self.materials.values().map(|m| m.texture.as_ref().map_or(0, |t| t.data.len())).sum();
-        let photos: usize = self.views.iter().map(|v| v.photo.as_ref().map_or(0, String::len)).sum();
-        let clouds: usize = self.clouds.values().map(|c| 4 * c.points.len() + c.colors.len()).sum();
-        tex + photos + clouds + self.definitions.values().map(|d| d.model.bulk_bytes()).sum::<usize>()
-    }
-
     /// Bytes of names, notes and other free text the model holds (counted
     /// toward the undo budget and capped so they can't be used to exhaust memory).
     pub fn text_bytes(&self) -> usize {
@@ -3761,7 +3985,7 @@ impl Model {
     /// test compares them with real files), so the open limit has room over this limit.
     pub fn size_estimate(&self) -> usize {
         let faces: usize = self.faces.values().map(|f| 80 + 10 * f.outer.len() + f.holes.iter().map(|h| 10 * h.len() + 4).sum::<usize>() + f.material.as_ref().map_or(0, |m| jl(m) + 4) + f.data_estimate()).sum();
-        let mats: usize = self.materials.iter().map(|(k, m)| jl(k) + 200 + m.texture.as_ref().map_or(0, |t| jl(&t.data) + 200)).sum();
+        let mats: usize = self.materials.iter().map(|(k, m)| jl(k) + 200 + m.texture.as_ref().map_or(0, |t| jl(&t.data) + 200) + m.maps.as_ref().map_or(0, |k| [&k.roughness, &k.metalness, &k.normal].into_iter().flatten().map(|d| jl(d) + 20).sum::<usize>())).sum();
         let clouds: usize = self.clouds.values().map(|c| jl(&c.name) + 128 + (4 * c.points.len() + c.colors.len()) * 4 / 3 + 8).sum();
         let views: usize = self.views.iter().map(|v| 320 + jl(&v.name) + v.photo.as_ref().map_or(0, |p| jl(p)) + v.style.as_ref().map_or(0, jsz) + v.tags.as_ref().map_or(0, |t| t.keys().map(|k| jl(k) + 12).sum()) + v.hidden.as_ref().map_or(0, |h| 12 * h.len()) + v.only.as_ref().map_or(0, |o| 12 * o.len())).sum();
         let anns: usize = self.annotations.iter().map(|a| 260 + if let Annotation::Text { text, .. } = a { jl(text) } else { 0 }).sum();
@@ -3780,6 +4004,7 @@ impl Model {
             + self.classes.values().map(|c| jl(c) + 30).sum::<usize>()
             + self.sections.iter().map(|s| 280 + jl(&s.name)).sum::<usize>()
             + self.environment.as_ref().map_or(0, |e| jl(e) + 20)
+            + self.hdri.as_ref().map_or(0, |h| jl(&h.data) + 80)
             + jl(&self.units)
             + self.sheets.values().map(|s| 400 + 2 * s.text_bytes()).sum::<usize>()
             + self.sheet_items.values().map(|i| i.size_estimate()).sum::<usize>()
@@ -4205,6 +4430,18 @@ mod unit_range {
     }
     pub fn optional<'de, D: Deserializer<'de>>(d: D) -> Result<Option<f32>, D::Error> {
         Ok(Option::<f32>::deserialize(d)?.filter(|x| !x.is_nan()).map(|x| x.clamp(0.0, 1.0)))
+    }
+    pub fn normal_strength<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+        let x = f32::deserialize(d)?;
+        Ok(if x.is_nan() { 1.0 } else { x.clamp(0.0, super::MAX_NORMAL_STRENGTH) })
+    }
+    pub fn rotation<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+        let x = f32::deserialize(d)?;
+        Ok(if x.is_finite() { x.rem_euclid(360.0) } else { 0.0 })
+    }
+    pub fn hdri_strength<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+        let x = f32::deserialize(d)?;
+        Ok(if x.is_nan() { 1.0 } else { x.clamp(0.0, crate::hdri::MAX_STRENGTH) })
     }
     pub fn emission<'de, D: Deserializer<'de>>(d: D) -> Result<Option<f32>, D::Error> {
         Ok(Option::<f32>::deserialize(d)?.filter(|x| !x.is_nan()).map(|x| x.clamp(0.0, 100.0)))

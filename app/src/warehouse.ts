@@ -4,6 +4,7 @@
 // answer cleaned again before React sees it (the index is from the web), search, sizes in the person's units, insert.
 import { exec } from "./engine";
 import { cleanLabel, cleanText } from "./pluginclean";
+import { pictureData, pictureQueue, type PictureRequest } from "./picturequeue";
 import { formatLength, type Units } from "./units";
 
 export interface Variant {
@@ -118,17 +119,8 @@ export function sizeText(size: readonly number[], units: Units | string): string
   return METRIC.includes(units) ? dims(metric) : `${dims(units)} (${dims(metric)})`;
 }
 
-// pictures come from the engine as data: URLs (the app only shows its own pictures): each fetched once per run
-const pictures = new Map<string, Promise<string | null>>();
-export function pictureOf(model: string, variant: string): Promise<string | null> {
-  const key = `${model}#${variant}`;
-  let p = pictures.get(key);
-  if (!p) {
-    p = exec({ cmd: "warehouse_picture", model, variant }).then((r) => (r.ok && typeof r.data === "string" && /^data:image\/(jpeg|png|webp);base64,/.test(r.data) ? r.data : null));
-    pictures.set(key, p);
-  }
-  return p;
-}
+// pictures come from the engine as data: URLs (the app only shows its own pictures), in turn (picturequeue.ts), each fetched once per run
+export const pictureOf = (model: string, variant: string): PictureRequest => pictureQueue.request(`warehouse#${model}#${variant}`, () => exec({ cmd: "warehouse_picture", model, variant }).then(pictureData));
 
 /** Fetch a model variant (downloaded once, checked against the index's fingerprint, kept): the file's path on this machine, or why not. */
 export async function fetchModel(model: string, variant: string): Promise<{ path: string } | { error: string }> {

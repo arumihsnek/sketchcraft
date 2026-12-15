@@ -261,6 +261,8 @@ pub fn write_glb_only(m: &Model, path: &str, only: &[crate::model::Id]) -> Resul
     struct Prim<'a> {
         color: [f32; 3],
         tex: Option<(&'a str, &'a crate::model::Texture)>,
+        /// the PBR set's roughness, metalness and normal pictures (they ride on the picture's UVs)
+        maps: Option<&'a crate::model::PbrMaps>,
         /// roughness, metalness
         pbr: (f32, f32),
         /// clear glass, and how strongly it glows (0: not), as renders see it
@@ -293,7 +295,9 @@ pub fn write_glb_only(m: &Model, path: &str, only: &[crate::model::Id]) -> Resul
         for f in fs {
             let c = f.color.unwrap_or([0.95, 0.94, 0.91]);
             let tex = crate::texmap::of_face(m, f);
-            let pbr = f.material.as_deref().and_then(|n| m.find_material(n).map(|mm| mm.pbr(n))).unwrap_or((0.85, 0.0));
+            let mat = f.material.as_deref().and_then(|n| m.find_material(n).map(|mm| (n, mm)));
+            let maps = mat.and_then(|(_, mm)| mm.maps.as_ref()).filter(|k| tex.is_some() && !k.is_empty());
+            let pbr = mat.map(|(n, mm)| mm.pbr(n)).unwrap_or((0.85, 0.0));
             let (glass, glow) = f.material.as_deref().map(|n| crate::pt::looks(m, n)).unwrap_or((false, 0.0));
             // glass and lights are their own primitives (other models export exactly as before)
             let look = if glass { "|glass".to_string() } else if glow > 0.0 { format!("|glow{glow:.2}") } else { String::new() };
@@ -301,7 +305,7 @@ pub fn write_glb_only(m: &Model, path: &str, only: &[crate::model::Id]) -> Resul
                 Some((name, _)) => format!("t:{name}|{:.2},{:.2}{look}", pbr.0, pbr.1),
                 None => format!("{}|{:.2},{:.2}{look}", color_id(c), pbr.0, pbr.1),
             };
-            let e = by_key.entry(key).or_insert(Prim { color: c, tex, pbr, glass, glow, pos: vec![], nor: vec![], uv: vec![], vcol: vec![], any_vcol: false, uv2: vec![], any_uv2: false });
+            let e = by_key.entry(key).or_insert(Prim { color: c, tex, maps, pbr, glass, glow, pos: vec![], nor: vec![], uv: vec![], vcol: vec![], any_vcol: false, uv2: vec![], any_uv2: false });
             let n = f.normal;
             let ny = [n.x as f32, n.z as f32, -n.y as f32];
             let map = tex.map(|(_, t)| crate::texmap::FaceMap::of(t, f));
@@ -441,6 +445,42 @@ pub fn write_glb_only(m: &Model, path: &str, only: &[crate::model::Id]) -> Resul
                 mat["pbrMetallicRoughness"]["baseColorFactor"] = json!([1.0, 1.0, 1.0, 1.0]);
                 mat["pbrMetallicRoughness"]["baseColorTexture"] = json!({"index": textures.len() - 1});
                 mat["name"] = json!(name);
+                if let Some(maps) = pr.maps {
+                    // a roughness or metalness picture is multiplied by the material's own number (none: 1)
+                    let own = m.find_material(name);
+                    let mut add_picture = |bytes: Vec<u8>, what: &str| -> serde_json::Value {
+                        while bin.len() % 4 != 0 {
+                            bin.push(0);
+                        }
+                        let off = bin.len();
+                        bin.extend_from_slice(&bytes);
+                        views.push(json!({"buffer": 0, "byteOffset": off, "byteLength": bytes.len()}));
+                        images.push(json!({"bufferView": views.len() - 1, "mimeType": "image/png", "name": format!("{name} {what}")}));
+                        textures.push(json!({"source": images.len() - 1, "sampler": 0}));
+                        json!({"index": textures.len() - 1})
+                    };
+                    if maps.roughness.is_some() || maps.metalness.is_some() {
+                        if let Ok(png) = crate::texmap::pack_metal_rough(maps) {
+                            mat["pbrMetallicRoughness"]["metallicRoughnessTexture"] = add_picture(png, "roughness-metalness");
+                            if maps.roughness.is_some() {
+                                mat["pbrMetallicRoughness"]["roughnessFactor"] = json!(own.and_then(|x| x.roughness).unwrap_or(1.0));
+                            }
+                            if maps.metalness.is_some() {
+                                mat["pbrMetallicRoughness"]["metallicFactor"] = json!(own.and_then(|x| x.metalness).unwrap_or(1.0));
+                            }
+                        }
+                    }
+                    if let Some(n) = maps.normal.as_deref() {
+                        if let Ok(img) = crate::texmap::decode_capped(n) {
+                            let mut png = Vec::new();
+                            if img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).is_ok() {
+                                let mut t = add_picture(png, "normal");
+                                t["scale"] = json!(maps.normal_strength);
+                                mat["normalTexture"] = t;
+                            }
+                        }
+                    }
+                }
             }
         }
         mats.push(mat);

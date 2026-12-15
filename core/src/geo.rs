@@ -2,7 +2,7 @@
 //! fetches open elevation tiles (AWS Terrain Tiles, "terrarium" PNGs) and,
 //! optionally, OpenStreetMap map tiles; builds a terrain of the area (the
 //! origin at ground level, +Y north) and lays the map on it from above.
-//! Tiles are cached; downloads use the system's curl.
+//! Tiles are cached; downloads use the system's curl (an in-process client on Android, which has none).
 
 use crate::model::{Id, Location, Material, Model, Texture};
 use anyhow::{bail, Context, Result};
@@ -23,21 +23,40 @@ pub fn fetch(url: &str) -> Result<Vec<u8>> {
     if let Ok(b) = std::fs::read(&file) {
         return Ok(b);
     }
-    let mut c = std::process::Command::new("curl");
-    c.args(tile_curl_args(url));
     // the whole body or an error, never a cut copy; a failed status or an empty answer is not cached
-    let body = crate::plugnet::run_capped(c)?;
+    let body = download_tile(url)?;
     std::fs::write(&file, &body).ok();
     crate::plugnet::note_written(&dir, body.len() as u64);
     Ok(body)
 }
 
+const TILE_AGENT: &str = "SketchCraft/0.2 (3D modeling app)";
+
+/// Android: the shared in-process download. A tile server that redirects is an error there (tiles come straight from
+/// the two hosts above), and the time allowed is the same 20 seconds.
+#[cfg(target_os = "android")]
+fn download_tile(url: &str) -> Result<Vec<u8>> {
+    crate::plugnet::download_in_process(TILE_AGENT, url, TILE_SECS)
+}
+
+#[cfg(not(target_os = "android"))]
+fn download_tile(url: &str) -> Result<Vec<u8>> {
+    let mut c = std::process::Command::new("curl");
+    c.args(tile_curl_args(url));
+    crate::plugnet::run_capped(c)
+}
+
+const TILE_SECS: u64 = 20;
+
 /// What curl is run with for a tile: no ~/.curlrc, https only (also across redirects), addresses never expanded, a
 /// time and size cap, and the status code written after the body.
+#[cfg(not(target_os = "android"))]
 fn tile_curl_args(url: &str) -> Vec<String> {
-    let mut a: Vec<String> = ["-q", "-sSfL", "-g", "--proto", "=https", "--proto-redir", "=https", "--max-time", "20", "--max-filesize"].map(String::from).into();
+    let mut a: Vec<String> = ["-q", "-sSfL", "-g", "--proto", "=https", "--proto-redir", "=https", "--max-time"].map(String::from).into();
+    a.push(TILE_SECS.to_string());
+    a.push("--max-filesize".into());
     a.push(crate::plugnet::MAX_BYTES.to_string());
-    a.extend(["-w", "%{http_code}", "-A", "SketchCraft/0.2 (3D modeling app)", "--", url].map(String::from));
+    a.extend(["-w", "%{http_code}", "-A", TILE_AGENT, "--", url].map(String::from));
     a
 }
 
@@ -171,7 +190,7 @@ pub fn add_location(m: &mut Model, lat: f64, lon: f64, size: f64, cells: usize, 
     Ok(Placed { group: gid, elevation: h0, zoom: z })
 }
 
-#[cfg(all(test, not(target_family = "wasm")))]
+#[cfg(all(test, not(target_family = "wasm"), not(target_os = "android")))]
 mod tests {
     use super::*;
 

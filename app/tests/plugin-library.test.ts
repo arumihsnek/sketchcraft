@@ -136,10 +136,10 @@ describe("installing from the library", () => {
 describe("pictures", () => {
   it("are fetched once and only shown as image data", async () => {
     exec.mockResolvedValueOnce({ ok: true, data: "data:image/png;base64,iVBO" });
-    expect(await pictureOf("p1", 0)).toBe("data:image/png;base64,iVBO");
-    expect(await pictureOf("p1", 0)).toBe("data:image/png;base64,iVBO");
+    expect(await pictureOf("p1", 0).picture).toBe("data:image/png;base64,iVBO");
+    expect(await pictureOf("p1", 0).picture).toBe("data:image/png;base64,iVBO");
     expect(exec).toHaveBeenCalledTimes(1);
     exec.mockResolvedValueOnce({ ok: true, data: "javascript:alert(1)" });
-    expect(await pictureOf("p2", 0)).toBeNull();
+    expect(await pictureOf("p2", 0).picture).toBeNull();
   });
 });

@@ -1,7 +1,8 @@
 // Build with friends: how a guest knows a message really is the host's. The host makes a signing key when it makes the
 // room (it lives in memory only, so it ends with the window). Its public half rides in the model the host sends; a guest
-// keeps the first one it sees (trust on first use) and from then on believes only what is signed by it, whoever the relay
-// says sent it. The short fingerprint is shown in the bar so people can read it to each other and compare.
+// keeps the first one it sees from the member that holds the host's id (code.ts `hostIdFor`) and from then on believes
+// only what is signed by it, each message newer than the last. The short fingerprint is shown in the bar so people can
+// read it to each other and compare.
 const ALGO = { name: "ECDSA", namedCurve: "P-256" } as const;
 const SIGN = { name: "ECDSA", hash: "SHA-256" } as const;
 /** The public key as the wire writes it: the raw point (65 bytes) in base64. */
@@ -75,3 +76,39 @@ export const signedText = (room: string, prop: string, value: Record<string, unk
   const { sig: _sig, ...body } = value;
   return `${room}\n${prop}\n${canonical(body)}`;
 };
+
+/**
+ * Freshness. Each message the host signs carries a number (`ctr`) from a counter of its own lane (`lane`: the outbox's
+ * priority, so the order inside a lane is the order sent). A guest takes a message only when its number is higher than
+ * the last it took from that lane, so every message counts once, in the order it was made. The counters live as
+ * long as the host's key does (in memory, in the host's window).
+ */
+export const STAMP_LANES = 3;
+export const MAX_STAMP = 2 ** 40;
+export type Stamp = { lane: number; ctr: number };
+
+/** The host's side: the next number for each lane. */
+export class Stamper {
+  private last: number[] = Array(STAMP_LANES).fill(0);
+  next(lane: number): Stamp {
+    return { lane, ctr: ++this.last[lane] };
+  }
+}
+
+/** The stamp in a message from the wire; null when it has none or it does not fit. */
+export function readStamp(value: Record<string, unknown>): Stamp | null {
+  const { lane, ctr } = value;
+  if (typeof lane !== "number" || !Number.isInteger(lane) || lane < 0 || lane >= STAMP_LANES) return null;
+  return typeof ctr === "number" && Number.isInteger(ctr) && ctr >= 1 && ctr <= MAX_STAMP ? { lane, ctr } : null;
+}
+
+/** The guest's side: the highest number taken in each lane. */
+export class StampLedger {
+  private seen: number[] = Array(STAMP_LANES).fill(0);
+  isNew(s: Stamp): boolean {
+    return s.ctr > this.seen[s.lane];
+  }
+  take(s: Stamp): void {
+    this.seen[s.lane] = Math.max(this.seen[s.lane], s.ctr);
+  }
+}

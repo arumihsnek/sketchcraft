@@ -49,6 +49,19 @@ model by tag so you can check what's where.
 - The Eraser with **Shift** hides an edge instead of deleting it.
 - **Hide rest of model**: while editing a group, show only what you're editing.
 
+## The Warehouse
+
+![The Warehouse: free models by category](images/warehouse.jpg)
+
+The **Warehouse** is a shelf of free, ready-made models: columns and trim, doors and windows, cabinet boxes, street
+furniture and more. They are CC0, so you can use them anywhere with no credit. Open it from **File › Warehouse…** or from
+**Warehouse: free models…** at the top of the Library.
+
+Pick a tab to narrow it down: **All**, **Architecture**, **Construction**, **Interior design**, **Landscape**,
+**Transportation**, **Urban** or **Woodworking**, or type in **Search models**. Each card has a picture, the model's size
+(width × depth × height), a few style tags and a small line saying what it is. **Insert** closes the Warehouse and asks you to
+click in the model where it should go.
+
 ## Scale figures
 
 New models start with a person at the origin (Document › Scale figure: a

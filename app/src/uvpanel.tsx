@@ -311,7 +311,7 @@ export function UvPanel({ scene, sel, setSel, run, color, setColor, tpaint, setT
     const remove = addUvLayer(layer);
     const st = { painter, canvas, pts: [] as [number, number][], material: material!, erase: e.altKey, remove };
     strokeRef.current = st;
-    for (const p of extendUvStroke(st.pts, uv, tpaint.uvRadius)) painter.dab2D(p, tpaint.uvRadius);
+    painter.dab2D(extendUvStroke(st.pts, uv, tpaint.uvRadius), tpaint.uvRadius);
     flushPaint(st);
     drag.current = { kind: "paint", from: s, px: s, moved: false, view0: view, add: false };
   };
@@ -378,7 +378,7 @@ export function UvPanel({ scene, sel, setSel, run, color, setColor, tpaint, setT
     if (d.kind === "paint") {
       const st = strokeRef.current;
       if (!st) return;
-      for (const p of extendUvStroke(st.pts, fromScreen(view, s), tpaint.uvRadius)) st.painter.dab2D(p, tpaint.uvRadius);
+      st.painter.dab2D(extendUvStroke(st.pts, fromScreen(view, s), tpaint.uvRadius), tpaint.uvRadius);
       flushPaint(st);
       return;
     }

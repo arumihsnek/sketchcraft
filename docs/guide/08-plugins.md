@@ -6,9 +6,9 @@ Plugins add commands to SketchCraft. Find them in **File › Plugins ▸** or by
 name in **Shift+S**.
 
 Two plugins come with the app (Cut list and Map region). The rest are free
-downloads: **File › Plugins ▸ Get more plugins…** opens
-[trysketchcraft.com/plugins](https://trysketchcraft.com/plugins/) in your browser;
-download one, then **Manage plugins… › Install from file…**. Trace a GIF, Shelf unit,
+downloads: pick one in **Window › Manage plugins… › Browse** and press **Install**, or use **File › Plugins ▸ Get more
+plugins…**, which opens [trysketchcraft.com/plugins](https://trysketchcraft.com/plugins/) in your browser; download one,
+then **Manage plugins… › Install from file…** (see [Adding and managing plugins](#adding-and-managing-plugins)). Trace a GIF, Shelf unit,
 Stud wall, Copy along a path, Scatter, Terrain builder, Cabinets, Quantities, Blueprint trace, Edges to tubes, Unfold to flat and Selection filters are downloads, described below. A downloaded plugin may come with a
 sample file of its own (Trace a GIF has a dancing bird).
 
@@ -132,8 +132,20 @@ sample file of its own (Trace a GIF has a dancing bird).
 ## Cut plan
 
 **Tools › Cut plan…** packs the cut list's parts onto real sheets and boards, for
-what you have picked or the whole model. It has four views:
+what you have picked or the whole model. It has five views:
 
+- **Parts list:** what to cut, by material and thickness. Parts that are the same
+  (a copy counts as the same part) are one line with a count, their finished size
+  and the size to saw. For each line you can:
+  - put **edge banding** on: pick or type a banding, then click a side of the
+    little part. The part is sawn smaller by the banding's thickness, so it
+    comes out at the size you drew;
+  - say which way it lies on the sheet: **Along** or **Across** the grain, or
+    **Any way** (it starts as its material says);
+  - untick **Cut** to leave it out, for things you buy ready made.
+
+  These stay with the part: copies have them too, and so does every placement of
+  a component. **Export parts list (CSV)** saves the list for a spreadsheet.
 - **Cutting diagram:** each sheet and board drawn to scale with every part
   numbered and sized. Parts are numbered longest first, the same order as the
   Parts view. Parts that fit nowhere (bigger than a sheet, or longer than any
@@ -143,13 +155,23 @@ what you have picked or the whole model. It has four views:
   can buy, and per material a price per sheet, per board or per board foot, and
   whether it has a **grain**. A material with grain keeps every part's length
   along the sheet's length; without it parts may turn a quarter turn to fit
-  better. A price per board foot wins over a price per board. All of it is saved
+  better. A price per board foot wins over a price per board. Each material can
+  also say more:
+  - **Cut from:** by each part's size, always sheets, always boards, or **solid
+    wood**, which is bought by the board foot with some extra and gets no diagram;
+  - an **allowance** added to every part, to trim or plane off later;
+  - **other sheet sizes** it is sold in, each for one thickness if you like, with
+    its own price. The plan buys whichever comes out cheapest;
+  - **leftovers** you have. They are used first and cost nothing;
+  - a **density**, for the weight of the parts.
+
+  Edge bandings have a thickness and a price by the meter (or foot). All of it is saved
   with the model, and **Update plan** is one Undo step.
-- **What to buy:** sheets, boards, board feet and the cost per material, and the
-  total. A material without a price is marked, and counts as zero.
+- **What to buy:** sheets, boards, leftovers used, board feet, weight and the cost
+  per material, the length of each edge banding, and the total. A material without a price is marked, and counts as zero.
 - **CNC files:** one DXF per part for a router (see [CNC files](#cnc-files)).
 
-**Export diagrams (PDF)** writes a summary page, a page for each sheet and pages of
+**Export diagrams (PDF)** writes a summary page, the parts list, a page for each sheet and pages of
 boards; **Export diagrams (SVG)** writes the same pages one under another.
 **Print labels (PDF)** writes sheets of 63.5 × 38.1 mm labels (21 to an A4 page),
 one for each part: its number, name, size, material, which sheet or board it is
@@ -158,7 +180,7 @@ edge, which a panel saw can do.
 
 ### CNC files
 
-**Export CNC files…** (the fourth view of the Cut plan) saves a `.zip` with **one
+**Export CNC files…** (the last view of the Cut plan) saves a `.zip` with **one
 DXF drawing per part**, in millimeters, named by the part's number and name
 (`01-Side-left.dxf`; the number is the one on the cutting diagram and the
 labels). Each part is drawn flat, seen from the side that faces up when it lies
@@ -207,9 +229,24 @@ with real gaps between them: open a panel to reshape its cage.
 
 ## Adding and managing plugins
 
-**File › Plugins ▸ Manage plugins…** lists them all. Turn each on or off,
-remove ones you added (they're moved aside, not deleted), and **Install from
-file…** to add a plugin someone sent you as a `.zip`.
+![The plugin gallery](images/plugin-gallery.jpg)
+
+**Window › Manage plugins…** (or **File › Plugins ▸ Manage plugins…**) opens the plugin gallery. Its header says how many
+plugins there are, and that they are all free, run offline and need no account.
+
+- **Browse** shows every plugin as a card with a picture, a one-line description, who made it, a badge (**Official**, for
+  example) and its topics. Narrow it with **Search plugins**, the **All / Official / Reviewed / Community**
+  buttons, or a topic: **Architecture**, **Concept art**, **Game dev**, **Utilities**, **Woodworking**, **Terrain**. **Install**
+  adds the plugin.
+- **Installed** lists what you have. Turn each plugin on or off with its tick box, run its commands from here, and
+  remove ones you added (they're moved aside, not deleted). **Check for updates** looks now; **Check for plugin updates once a
+  day** and **Update plugins automatically when the update adds no web addresses** are tick boxes. A plugin that fetches
+  anything from the web says where from (Map region: overpass-api.de).
+
+At the bottom of the window, **Install from file…** adds a plugin someone sent you as a `.zip` (or a SketchUp Ruby extension, `.rbz`
+or `.rb`), and **Open plugins folder** shows where they live. Every plugin runs in a sandbox: it changes only your model and
+opens only the files you pick. **Get more plugins…** (also under **File › Plugins ▸**) opens
+[trysketchcraft.com/plugins](https://trysketchcraft.com/plugins/) in your browser.
 
 ## SketchUp Ruby scripts
 
@@ -218,7 +255,10 @@ shelves, houses) run in SketchCraft. Install the `.rbz` (or `.rb`) with
 **Install from file…**; its menu items appear in **File › Plugins**. Input boxes
 become SketchCraft forms, and what the script builds can be undone.
 
-Extensions that need SketchUp's own windows, mouse tools or files won't run
+An extension's own mouse tool works as well: pick its command, follow the hint, and
+press Esc twice to put it down.
+
+Extensions that need windows of their own or files won't run
 yet; they stop with a message saying what's missing.
 [What works](../dev/sketchup-ruby.md).
 
@@ -237,6 +277,7 @@ Two things can come in, and you decide both:
 
 ## Write your own
 
-A plugin is a little JavaScript. See [Writing a plugin](../PLUGINS.md).
+A plugin is a little JavaScript. See [Writing a plugin](../PLUGINS.md), or
+[write one in 10 minutes and publish it](../PUBLISH-A-PLUGIN.md) so others find it under **Browse**.
 
 Next: [Keyboard shortcuts](09-shortcuts.md)

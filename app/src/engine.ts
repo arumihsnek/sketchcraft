@@ -144,6 +144,8 @@ export interface MaterialInfo {
   metalness?: number | null;
   glass?: boolean | null;
   emission?: number | null;
+  /** the other pictures of a PBR set, laid the way `texture` is (see core's `PbrMaps`) */
+  maps?: { roughness?: string | null; metalness?: string | null; normal?: string | null; normalStrength: number } | null;
 }
 
 export interface CloudInfo {
@@ -222,11 +224,13 @@ export interface Scene {
   location?: { lat: number; lon: number; elevation: number } | null;
   /** the ready-made setting around the model (suburban, city, park, desert, waterfront, studio) */
   environment?: string | null;
+  /** the HDRI the renders are lit by: `id` changes when the picture does (its data is asked for with `hdri_info`) */
+  hdri?: { id: string; rotation: number; strength: number } | null;
   /** Model from photos: corners marked across matched photos, and the edges between them */
   photoPoints?: { name: string; marks: Record<string, [number, number]> }[];
   photoEdges?: [number, number][];
   /** subdivision objects' editable cages, by group id */
-  cages?: Record<string, { points: number[][]; faces: number[][]; materials: (string | null)[]; creases: number[][]; levels: number; symmetry: { axis: number; center: number } | null }>;
+  cages?: Record<string, { points: number[][]; faces: number[][]; materials: (string | null)[]; creases: number[][]; levels: number; symmetry: { axis: number; center: number } | null; mirror?: (number | null)[] }>;
   /** texture coordinates, two per vertex */
   uvs: Float32Array;
   /** per triangle: 1 when its face holds its own texture coordinates (an unwrap); the checker shows those; empty when none do */
@@ -360,8 +364,11 @@ function ask<T>(msg: Record<string, unknown>): Promise<T> {
 }
 // The model lives only in this tab: leaving with changes not downloaded asks first (the browser's own "Leave site?").
 let unsaved = false;
+/** More that counts as unsaved besides the model (the scratchpad's sketches, when they are kept with the file). */
+let alsoUnsaved: () => boolean = () => false;
+export const setAlsoUnsaved = (probe: () => boolean) => void (alsoUnsaved = probe);
 if (inWasm) window.addEventListener("beforeunload", (e) => {
-  if (unsaved) e.preventDefault();
+  if (unsaved || alsoUnsaved()) e.preventDefault();
 });
 let lastRev = -1;
 
@@ -412,8 +419,18 @@ export type RoomGate = (cmd: Record<string, unknown>, real: () => Promise<Reply>
 let roomGate: RoomGate | null = null;
 export const setRoomGate = (gate: RoomGate | null) => void (roomGate = gate);
 
+/** The commands that put a different model in this window (what a scratchpad, for one, starts again on). */
+const REPLACES_MODEL = new Set(["new", "open", "restore_backup"]);
+const replacedWatchers = new Set<(cmd: string) => void>();
+export const onModelReplaced = (cb: (cmd: string) => void) => void replacedWatchers.add(cb);
+const noteReplaced = (cmd: Record<string, unknown>, r: Promise<Reply>): Promise<Reply> =>
+  r.then((reply) => {
+    if (reply.ok && REPLACES_MODEL.has(String(cmd.cmd))) replacedWatchers.forEach((cb) => cb(String(cmd.cmd)));
+    return reply;
+  });
+
 /** Run an engine command as the person using the app. */
-export const exec = (cmd: Record<string, unknown>): Promise<Reply> => roomGate?.(cmd, () => execHere(cmd)) ?? execHere(cmd);
+export const exec = (cmd: Record<string, unknown>): Promise<Reply> => noteReplaced(cmd, roomGate?.(cmd, () => execHere(cmd)) ?? execHere(cmd));
 /**
  * Run an engine command that plugin code asked for (JavaScript or SketchUp
  * Ruby). The engine only lets these model: no files, programs, network or

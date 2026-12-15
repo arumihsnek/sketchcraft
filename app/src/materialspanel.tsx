@@ -1,7 +1,7 @@
 // The Materials panel: finishes, pictures and the model's materials.
 import { cleanLabel } from "./pluginclean";
 import { confirm } from "./ask";
-import { type Scene } from "./engine";
+import { type MaterialInfo, type Scene } from "./engine";
 import { Icons } from "./icons";
 import { type Sel } from "./selection";
 import { BuiltinMaterials } from "./builtinmaterials";
@@ -27,6 +27,86 @@ const FINISHES: { label: string; roughness?: number; metalness?: number; glass?:
 function pictureSize(data: string): string {
   const mb = (data.length * 0.75) / (1 << 20);
   return mb >= 1 ? `${mb.toFixed(1)} MB` : `${Math.max(1, Math.round((data.length * 0.75) / 1024))} KB`;
+}
+
+/** The three pictures of a PBR set a material can wear, with the key `material` takes each by. */
+const PBR_MAPS = [
+  { key: "roughness", cmd: "roughness_map", label: "materials.mapRoughness" },
+  { key: "metalness", cmd: "metalness_map", label: "materials.mapMetalness" },
+  { key: "normal", cmd: "normal_map", label: "materials.mapNormal" },
+] as const;
+/** The most the normal map's bumps are scaled by (core's `MAX_NORMAL_STRENGTH`). */
+const NORMAL_STRENGTH_MAX = 4;
+
+/** Roughness and metalness numbers, and the pictures of a free PBR set (roughness, metalness, normal) laid on a picture material. */
+function PbrSet({ material, run, onToast }: { material: MaterialInfo; run: Run; onToast: (t: string, bad?: boolean) => void }) {
+  const { t } = useLocale();
+  const pick = useRef<HTMLInputElement>(null);
+  const [asking, setAsking] = useState<(typeof PBR_MAPS)[number] | null>(null);
+  const maps = material.maps;
+  // a roughness or metalness picture multiplies the number: with none set, the picture alone decides (1)
+  const number = (key: "roughness" | "metalness", dflt: number) => material[key] ?? (maps?.[key] ? 1 : dflt);
+  const set = async (file: File) => {
+    const which = asking;
+    if (!which) return;
+    try {
+      const img = await prepareImage(file);
+      const r = await run({ cmd: "material", name: material.name, [which.cmd]: img.data });
+      if (r.ok) onToast(t("materials.mapSet").replace("{what}", () => t(which.label)).replace("{name}", () => material.name));
+    } catch (e) {
+      onToast(String(e), true);
+    }
+  };
+  return (
+    <div className="pbr-set" data-testid="pbr-set">
+      <div className="section-title" title={t("materials.pbr.tip")}>
+        {t("materials.pbr")}
+      </div>
+      {(["roughness", "metalness"] as const).map((key) => (
+        <label key={key} className="field">
+          <span>{t(`materials.${key}`).replace("{v}", () => number(key, key === "roughness" ? 0.6 : 0).toFixed(2))}</span>
+          <input type="range" min={0} max={1} step={0.05} value={number(key, key === "roughness" ? 0.6 : 0)} onChange={(e) => run({ cmd: "material", name: material.name, [key]: Number(e.target.value) })} />
+        </label>
+      ))}
+      {PBR_MAPS.map((m) => (
+        <div key={m.key} className="row gap pbr-map" data-testid={`pbr-map-${m.key}`}>
+          <span className="pbr-map-name">{t(m.label)}</span>
+          {maps?.[m.key] && <span className="swatch texture small" style={{ backgroundImage: `url(${maps[m.key]})` }} />}
+          <button
+            className="btn small ghost"
+            onClick={() => {
+              setAsking(m);
+              pick.current?.click();
+            }}
+          >
+            {t("materials.mapChoose")}
+          </button>
+          {maps?.[m.key] && (
+            <button className="btn small ghost" onClick={() => run({ cmd: "material", name: material.name, [m.cmd]: "" })}>
+              {t("materials.mapRemove")}
+            </button>
+          )}
+        </div>
+      ))}
+      {maps?.normal && (
+        <label className="field">
+          <span>{t("materials.normalStrength").replace("{v}", () => maps.normalStrength.toFixed(1))}</span>
+          <input type="range" min={0} max={NORMAL_STRENGTH_MAX} step={0.1} value={maps.normalStrength} onChange={(e) => run({ cmd: "material", name: material.name, normal_strength: Number(e.target.value) })} />
+        </label>
+      )}
+      <input
+        ref={pick}
+        type="file"
+        accept="image/*"
+        hidden
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = "";
+          if (f) void set(f);
+        }}
+      />
+    </div>
+  );
 }
 
 export function Textures({
@@ -173,6 +253,7 @@ export function Textures({
             <span>{t("materials.seeThrough").replace("{pct}", () => String(String(Math.round((1 - (active.opacity ?? 1)) * 100))))}</span>
             <input type="range" min={0} max={0.9} step={0.05} value={1 - (active.opacity ?? 1)} onChange={(e) => run({ cmd: "opacity", material: active.name, value: 1 - Number(e.target.value) })} />
           </label>
+          <PbrSet material={active} run={run} onToast={onToast} />
           <div className="row gap">
             <button className="btn small" onClick={project}>
               {t("materials.projectView")}

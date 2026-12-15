@@ -61,6 +61,9 @@ pub struct ViewportSpec {
     /// from `dimension_auto` instead). Tags, markers and the north arrow stay.
     #[serde(skip)]
     pub no_auto_dims: bool,
+    /// pixels per paper mm of a perspective picture (None: as printed)
+    #[serde(skip)]
+    pub px_per_mm: Option<f64>,
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]

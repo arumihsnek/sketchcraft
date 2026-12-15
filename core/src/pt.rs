@@ -1,12 +1,12 @@
-//! Photoreal renderer: a CPU path tracer.
+//! Photoreal renderer: a path tracer, on the graphics card (pt/gpu.rs) or the processor (here).
 //!
 //! - triangles from the model (components included) in a BVH (binned SAH)
 //! - materials: paint (diffuse + a GGX specular coat), metal, thin glass,
 //!   lights; picked from material names, colors and textures from the model
 //! - light: a soft sun (next-event estimation) and an analytic sky, over a
 //!   ground plane at the model's foot
-//! - paths with Russian roulette; all cores; then an edge-aware a-trous
-//!   denoiser guided by albedo and normals, and ACES tone mapping
+//! - paths with Russian roulette; all cores; then a learned denoiser
+//!   guided by albedo and normals (denoise/), and ACES tone mapping
 //!
 //! Everything is f32 inside; geometry comes in meters.
 
@@ -15,6 +15,10 @@ use crate::render::{self, CameraSpec, RenderOpts};
 use glam::{DVec3, Vec3};
 use image::{Rgb, RgbImage};
 use std::collections::HashMap;
+
+/// The same tracer on the graphics card, where there is one.
+#[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+mod gpu;
 
 // ----- materials ------------------------------------------------------------------
 
@@ -31,8 +35,32 @@ struct Mat {
     kind: Kind,
     color: Vec3,
     rough: f32,
+    /// 0 dielectric .. 1 metal (a scalar from the material, or 1 for a metal by name)
+    metal: f32,
     /// texture: index into `textures`, and its planar mapping
     tex: Option<(usize, Vec3, Vec3, Vec3, f32, f32)>,
+    /// the PBR set's pictures, laid the way `tex` is
+    maps: Option<MatMaps>,
+}
+
+/// A material's roughness, metalness and normal pictures (indices into `textures`). A roughness or metalness picture
+/// multiplies the material's scalar (full when it has none).
+#[derive(Clone, Copy, Debug)]
+struct MatMaps {
+    rough: Option<usize>,
+    metal: Option<usize>,
+    normal: Option<usize>,
+    strength: f32,
+}
+
+/// What a point of a surface is made of.
+struct Surf {
+    kind: Kind,
+    albedo: Vec3,
+    rough: f32,
+    metal: f32,
+    /// the normal the light sees: the face's, bent by a normal map
+    normal: Vec3,
 }
 
 struct Texture {
@@ -47,6 +75,15 @@ impl Texture {
         let x = ((fu * self.w as f32) as usize).min(self.w - 1);
         let y = (((1.0 - fv) * self.h as f32) as usize).min(self.h - 1);
         self.px[y * self.w + x]
+    }
+}
+
+impl Texture {
+    /// Pixels of a decoded picture: colours are sRGB (made linear); roughness, metalness and normal maps are data, kept as they are.
+    fn of(img: &image::RgbImage, srgb: bool) -> Texture {
+        let f = |v: u8| if srgb { srgb_to_linear(v as f32 / 255.0) } else { v as f32 / 255.0 };
+        let px = img.pixels().map(|p| Vec3::new(f(p[0]), f(p[1]), f(p[2]))).collect();
+        Texture { w: img.width() as usize, h: img.height() as usize, px }
     }
 }
 
@@ -401,6 +438,11 @@ struct Scene {
     sky_strength: f32,
     ground: bool,
     ground_color: Vec3,
+    /// the model's HDRI, when it has one
+    env: Option<crate::hdri::EnvMap>,
+    /// the scene in the graphics card's memory, once it was sent (None: it doesn't fit)
+    #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+    on_card: std::sync::OnceLock<Option<gpu::Uploaded>>,
 }
 
 const DEFAULT: [f32; 3] = [0.95, 0.94, 0.91];
@@ -435,29 +477,25 @@ fn build_scene(m: &Model, o: &PtOpts) -> Scene {
                 _ => kind_of(&name),
             };
             let lin = Vec3::new(srgb_to_linear(color[0]), srgb_to_linear(color[1]), srgb_to_linear(color[2]));
-            // a texture, if the material has an image
-            let tex = m.find_material(&name).and_then(|mm| mm.texture.as_ref()).and_then(|t| {
-                let idx = match tex_by_name.get(&name) {
-                    Some(i) => *i,
-                    None => {
-                        use base64::Engine as _;
-                        let b64 = t.data.split_once(',')?.1;
-                        let bytes = base64::engine::general_purpose::STANDARD.decode(b64).ok()?;
-                        let img = match crate::safety::decode_image(&bytes, None) {
-                            Ok(i) => i,
-                            Err(e) => {
-                                crate::safety::note_skipped(&name, &format!("{e}; it is drawn in its plain color"));
-                                return None;
-                            }
-                        };
-                        // the tracer keeps three floats a pixel: never more than 2048 on a side
-                        let img = if img.width().max(img.height()) > 2048 { img.thumbnail(2048, 2048) } else { img }.to_rgb8();
-                        let px = img.pixels().map(|p| Vec3::new(srgb_to_linear(p[0] as f32 / 255.0), srgb_to_linear(p[1] as f32 / 255.0), srgb_to_linear(p[2] as f32 / 255.0))).collect();
-                        textures.push(Texture { w: img.width() as usize, h: img.height() as usize, px });
-                        tex_by_name.insert(name.clone(), textures.len() - 1);
-                        textures.len() - 1
+            // a texture, if the material has an image, and the PBR set's pictures laid the same way
+            let mut load = |key: String, data: &str, srgb: bool| -> Option<usize> {
+                if let Some(i) = tex_by_name.get(&key) {
+                    return Some(*i);
+                }
+                // the tracer keeps three floats a pixel: never more than `MAX_RENDER_SIDE` on a side
+                let img = match crate::texmap::decode_capped(data) {
+                    Ok(i) => i,
+                    Err(e) => {
+                        crate::safety::note_skipped(&name, &format!("{e}; it is drawn in its plain color"));
+                        return None;
                     }
                 };
+                textures.push(Texture::of(&img, srgb));
+                tex_by_name.insert(key, textures.len() - 1);
+                Some(textures.len() - 1)
+            };
+            let tex = mm.and_then(|mm| mm.texture.as_ref()).and_then(|t| {
+                let idx = load(name.clone(), &t.data, true)?;
                 // planar mapping as the viewport does it
                 let (tu, tv, origin) = match t.project {
                     Some(dir) => {
@@ -471,11 +509,20 @@ fn build_scene(m: &Model, o: &PtOpts) -> Scene {
                 };
                 Some((idx, tu.as_vec3(), tv.as_vec3(), origin.as_vec3(), t.width.max(1e-6) as f32, t.height.max(1e-6) as f32))
             });
+            // the maps only mean something where the material's picture gives them their place
+            let maps = mm.and_then(|mm| mm.maps.as_ref()).filter(|_| tex.is_some()).map(|k| MatMaps {
+                rough: k.roughness.as_deref().and_then(|d| load(format!("{name}#rough"), d, false)),
+                metal: k.metalness.as_deref().and_then(|d| load(format!("{name}#metal"), d, false)),
+                normal: k.normal.as_deref().and_then(|d| load(format!("{name}#normal"), d, false)),
+                strength: k.normal_strength,
+            });
             let rough = mm.and_then(|x| x.roughness).unwrap_or(match kind {
                 Kind::Metal => 0.3,
+                _ if maps.is_some_and(|k| k.rough.is_some()) => 1.0,
                 _ => 0.6,
             });
-            mats.push(Mat { kind, color: lin, rough, tex });
+            let metal = mm.and_then(|x| x.metalness).unwrap_or(if kind == Kind::Metal { 1.0 } else if maps.is_some_and(|k| k.metal.is_some()) { 1.0 } else { 0.0 });
+            mats.push(Mat { kind, color: lin, rough, metal, tex, maps });
             (mats.len() - 1) as u32
         });
         for t in crate::geom::triangulate(&f.outer, &f.holes, f.normal) {
@@ -503,6 +550,13 @@ fn build_scene(m: &Model, o: &PtOpts) -> Scene {
         sky_strength: o.sky_strength.max(0.0),
         ground: o.ground,
         ground_color: o.ground_color.map(linear).unwrap_or(Vec3::new(0.30, 0.30, 0.27)),
+        env: m.hdri.as_ref().and_then(|h| {
+            // a picture that can't be read is left out, and the render says so
+            let hdr = crate::hdri::decode_data(&h.data).and_then(|b| crate::hdri::parse(&b));
+            hdr.map_err(|e| crate::safety::note_skipped("HDRI", &format!("{e}; the plain sky is used"))).ok().map(|x| crate::hdri::EnvMap::new(x, h.rotation, h.strength))
+        }),
+        #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+        on_card: Default::default(),
     }
 }
 
@@ -512,7 +566,12 @@ struct Rng(u64);
 
 impl Rng {
     fn new(seed: u64) -> Rng {
-        Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0xD1B5_4A32_D192_ED03)
+        // splitmix64: seeds that differ by one bit give unrelated numbers. Without it pixels side by side drew nearly the
+        // same ones, and the grain was streaks, which a denoiser takes for texture.
+        let mut z = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        Rng((z ^ (z >> 31)).max(1))
     }
     #[inline]
     fn f(&mut self) -> f32 {
@@ -555,6 +614,34 @@ fn schlick(f0: Vec3, c: f32) -> Vec3 {
     f0 + (Vec3::ONE - f0) * (1.0 - c).clamp(0.0, 1.0).powi(5)
 }
 
+/// The surface's response to light from `wi` seen from `wo` (both away from it; `ns` its normal): the BRDF, and the chance
+/// (per steradian) that sampling the bounce picks `wi` (the specular lobe `p_spec` of the time, else cosine).
+fn bsdf(ns: Vec3, wo: Vec3, wi: Vec3, a: f32, f0: Vec3, diffuse: Vec3, p_spec: f32) -> (Vec3, f32) {
+    let ci = ns.dot(wi);
+    if ci <= 0.0 {
+        return (Vec3::ZERO, 0.0);
+    }
+    let nwo = ns.dot(wo).max(1e-4);
+    let h = (wi + wo).normalize();
+    let nh = ns.dot(h).max(0.0);
+    let hw = h.dot(wo).max(1e-6);
+    let fr = schlick(f0, hw);
+    let dist = ggx_d(nh, a);
+    let spec = fr * (dist * smith_g1(nwo, a) * smith_g1(ci, a) / (4.0 * nwo * ci).max(1e-6));
+    let kd = (Vec3::ONE - fr) * diffuse / std::f32::consts::PI;
+    (kd + spec, p_spec * dist * nh / (4.0 * hw) + (1.0 - p_spec) * ci / std::f32::consts::PI)
+}
+
+/// How much of a light sample is kept when it could also have been found by sampling the bounce (the power heuristic).
+fn mis_weight(this: f32, other: f32) -> f32 {
+    let (a, b) = (this * this, other * other);
+    if a + b <= 0.0 {
+        0.0
+    } else {
+        a / (a + b)
+    }
+}
+
 /// The sky's light from direction `d` (z up), not counting the sun disk.
 fn sky(d: Vec3, sun: Vec3) -> Vec3 {
     let t = d.z.max(0.0);
@@ -566,16 +653,46 @@ fn sky(d: Vec3, sun: Vec3) -> Vec3 {
     (base + Vec3::new(1.0, 0.9, 0.75) * glow) * 0.55
 }
 
+/// The face normal `n` bent by a tangent-space normal map sample `rgb` (0..1, OpenGL: green is up the picture). The
+/// tangent runs along the picture's u axis `tu` and the bitangent along its v axis `tv`, as the planar mapping lays
+/// the picture (the same tangents a UV-based importer would make from those coordinates).
+fn bump(n: Vec3, tu: Vec3, tv: Vec3, rgb: Vec3, strength: f32) -> Vec3 {
+    let t = (tu - n * tu.dot(n)).normalize_or_zero();
+    if t == Vec3::ZERO {
+        return n;
+    }
+    let mut b = n.cross(t);
+    if b.dot(tv) < 0.0 {
+        b = -b;
+    }
+    let c = rgb * 2.0 - Vec3::ONE;
+    let local = Vec3::new(c.x * strength, c.y * strength, c.z.max(0.05));
+    (t * local.x + b * local.y + n * local.z).normalize_or_zero()
+}
+
 impl Scene {
-    fn material_at(&self, ti: usize, p: Vec3) -> (Kind, Vec3, f32) {
+    /// What the surface is at `p` on triangle `ti`, with `n` the face's normal on the side the ray sees.
+    fn material_at(&self, ti: usize, p: Vec3, n: Vec3) -> Surf {
         let tr = &self.bvh.tris[ti];
         let m = &self.mats[tr.mat as usize];
-        let mut c = m.color;
+        let mut s = Surf { kind: m.kind, albedo: m.color, rough: m.rough, metal: m.metal, normal: n };
         if let Some((idx, tu, tv, origin, w, h)) = m.tex {
             let q = p - origin;
-            c = self.textures[idx].sample(q.dot(tu) / w, q.dot(tv) / h);
+            let (u, v) = (q.dot(tu) / w, q.dot(tv) / h);
+            s.albedo = self.textures[idx].sample(u, v);
+            if let Some(k) = m.maps {
+                if let Some(i) = k.rough {
+                    s.rough *= self.textures[i].sample(u, v).y;
+                }
+                if let Some(i) = k.metal {
+                    s.metal *= self.textures[i].sample(u, v).z;
+                }
+                if let Some(i) = k.normal {
+                    s.normal = bump(n, tu, tv, self.textures[i].sample(u, v), k.strength);
+                }
+            }
         }
-        (m.kind, c, m.rough)
+        s
     }
 
     /// Light arriving straight from the sun at `p` (glass lets it through, tinted).
@@ -604,6 +721,9 @@ impl Scene {
         let mut beta = Vec3::ONE;
         let (mut first_albedo, mut first_n) = (Vec3::ZERO, Vec3::ZERO);
         let mut specular = true; // camera and mirror-like bounces see the sun disk
+        // the chance (per steradian) the last bounce was sampled with, when it was a bounce off a surface (the HDRI's own
+        // sampling is weighed against it); none for the camera ray and after glass
+        let mut bounce_pdf: Option<f32> = None;
         let sun = self.sun;
         let sun_e = self.sun_color * self.sun_strength;
         let mut missed = false;
@@ -611,19 +731,19 @@ impl Scene {
             // the model, or the ground plane under it
             let hit = self.bvh.hit(o, d, 1e30);
             let tg = if d.z < -1e-6 && !self.studio && self.ground { (self.ground_z - o.z) / d.z } else { f32::MAX };
-            let (t, n, kind, albedo, rough) = match hit {
+            let (t, n, shade_n, kind, albedo, rough, metal_amt) = match hit {
                 Some((t, ti)) if t < tg => {
                     let tr = &self.bvh.tris[ti];
                     let p = o + d * t;
-                    let (k, c, rr) = self.material_at(ti, p);
                     let mut n = tr.n;
-                    if k != Kind::Glass && n.dot(d) > 0.0 {
+                    if self.mats[tr.mat as usize].kind != Kind::Glass && n.dot(d) > 0.0 {
                         n = -n; // shade the side we see
                     }
-                    (t, n, k, c, rr)
+                    let s = self.material_at(ti, p, n);
+                    (t, n, s.normal, s.kind, s.albedo, s.rough, s.metal)
                 }
-                _ if tg > 1e-4 && tg < f32::MAX => (tg, Vec3::Z, Kind::Paint, self.ground_color, 0.9),
-                _ if self.studio => {
+                _ if tg > 1e-4 && tg < f32::MAX => (tg, Vec3::Z, Vec3::Z, Kind::Paint, self.ground_color, 0.9, 0.0),
+                _ if self.studio && self.env.is_none() => {
                     // a dim, neutral room around the set
                     l += beta * Vec3::splat(0.035);
                     missed = depth == 0;
@@ -631,10 +751,20 @@ impl Scene {
                 }
                 _ => {
                     missed = depth == 0;
-                    let mut s = sky(d, sun) * self.sky_strength;
-                    if specular && d.dot(sun) > SUN_COS {
-                        s += sun_e * 2000.0;
-                    }
+                    let s = match &self.env {
+                        // the HDRI is the light (and the sun is in it): after a bounce its own sampling shares the work
+                        Some(env) => match bounce_pdf {
+                            Some(p) => env.eval(d) * self.sky_strength * mis_weight(p, env.pdf(d)),
+                            None => env.eval_smooth(d) * self.sky_strength,
+                        },
+                        None => {
+                            let mut s = sky(d, sun) * self.sky_strength;
+                            if specular && d.dot(sun) > SUN_COS {
+                                s += sun_e * 2000.0;
+                            }
+                            s
+                        }
+                    };
                     l += beta * s;
                     break;
                 }
@@ -642,7 +772,7 @@ impl Scene {
             let p = o + d * t;
             if depth == 0 {
                 first_albedo = albedo;
-                first_n = n;
+                first_n = shade_n;
             }
             match kind {
                 Kind::Light => {
@@ -662,62 +792,65 @@ impl Scene {
                     }
                     o = p + d * 1e-3;
                     specular = true;
+                    bounce_pdf = None;
                     continue;
                 }
                 _ => {}
             }
-            let metal = kind == Kind::Metal;
+            // shading uses the normal map's bent normal `ns`; rays are placed by the face's own normal `n`
+            let ns = shade_n;
+            let metal = metal_amt;
             let a = (rough * rough).max(0.02);
-            let f0 = if metal { albedo } else { Vec3::splat(0.04) };
-            let diffuse = if metal { Vec3::ZERO } else { albedo };
+            let f0 = Vec3::splat(0.04).lerp(albedo, metal);
+            let diffuse = albedo * (1.0 - metal);
             let wo = -d;
-            let nwo = n.dot(wo).max(1e-4);
-            // direct sun (none in a studio)
-            let cs = if self.studio { 0.0 } else { n.dot(sun) };
-            if cs > 0.0 {
+            let p_spec = 0.25 + 0.75 * metal;
+            // direct sun (none in a studio, and none with an HDRI: the picture is the light)
+            let cs = if self.studio || self.env.is_some() { 0.0 } else { ns.dot(sun) };
+            if cs > 0.0 && n.dot(sun) > 0.0 {
                 // jitter within the sun disk for soft shadows
                 let (tu, tv) = frame(sun);
                 let rad = (1.0 - SUN_COS * SUN_COS).sqrt();
                 let jit = (sun + tu * (r.f() - 0.5) * 2.0 * rad + tv * (r.f() - 0.5) * 2.0 * rad).normalize();
                 let vis = self.sun_visible(p + n * 1e-3, jit);
                 if vis != Vec3::ZERO {
-                    let h = (sun + wo).normalize();
-                    let nh = n.dot(h).max(0.0);
-                    let fr = schlick(f0, h.dot(wo).max(0.0));
-                    let spec = fr * (ggx_d(nh, a) * smith_g1(nwo, a) * smith_g1(cs, a) / (4.0 * nwo * cs).max(1e-6));
-                    let kd = (Vec3::ONE - fr) * diffuse / std::f32::consts::PI;
-                    l += beta * vis * sun_e * (kd + spec) * cs;
+                    l += beta * vis * sun_e * bsdf(ns, wo, sun, a, f0, diffuse, p_spec).0 * cs;
+                }
+            }
+            // direct light from the HDRI: a direction chosen where the picture is bright, weighed against the bounce's own
+            if let Some(env) = &self.env {
+                let (wi, le, pe) = env.sample(r.f(), r.f());
+                let ci = ns.dot(wi);
+                if pe > 1e-8 && ci > 0.0 && n.dot(wi) > 0.0 {
+                    let vis = self.sun_visible(p + n * 1e-3, wi);
+                    if vis != Vec3::ZERO {
+                        let (f, pb) = bsdf(ns, wo, wi, a, f0, diffuse, p_spec);
+                        l += beta * vis * le * self.sky_strength * f * (ci * mis_weight(pe, pb) / pe);
+                    }
                 }
             }
             // next direction: diffuse or specular lobe
-            let p_spec = if metal { 1.0 } else { 0.25 };
             let wi = if r.f() < p_spec {
                 // sample a GGX microfacet normal
                 let (u1, u2) = (r.f(), r.f());
                 let th = (a * (u1 / (1.0 - u1).max(1e-6)).sqrt()).atan();
                 let ph = std::f32::consts::TAU * u2;
-                let (tu, tv) = frame(n);
-                let h = (tu * (th.sin() * ph.cos()) + tv * (th.sin() * ph.sin()) + n * th.cos()).normalize();
+                let (tu, tv) = frame(ns);
+                let h = (tu * (th.sin() * ph.cos()) + tv * (th.sin() * ph.sin()) + ns * th.cos()).normalize();
                 d - h * 2.0 * d.dot(h)
             } else {
-                cosine_dir(n, r)
+                cosine_dir(ns, r)
             };
-            let ci = n.dot(wi);
-            if ci <= 0.0 {
+            let ci = ns.dot(wi);
+            if ci <= 0.0 || n.dot(wi) <= 0.0 {
                 break;
             }
-            let h = (wi + wo).normalize();
-            let nh = n.dot(h).max(0.0);
-            let hw = h.dot(wo).max(1e-6);
-            let pdf_spec = ggx_d(nh, a) * nh / (4.0 * hw);
-            let pdf = p_spec * pdf_spec + (1.0 - p_spec) * ci / std::f32::consts::PI;
+            let (f, pdf) = bsdf(ns, wo, wi, a, f0, diffuse, p_spec);
             if pdf < 1e-8 {
                 break;
             }
-            let fr = schlick(f0, hw);
-            let spec = fr * (ggx_d(nh, a) * smith_g1(nwo, a) * smith_g1(ci, a) / (4.0 * nwo * ci).max(1e-6));
-            let kd = (Vec3::ONE - fr) * diffuse / std::f32::consts::PI;
-            beta *= (kd + spec) * ci / pdf;
+            beta *= f * ci / pdf;
+            bounce_pdf = Some(pdf);
             specular = rough < 0.15 && r.f() < p_spec;
             // Russian roulette
             if depth >= 3 {
@@ -744,68 +877,6 @@ fn aces(x: Vec3) -> Vec3 {
 fn to_srgb(c: f32) -> u8 {
     let s = if c <= 0.003_130_8 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 };
     (s.clamp(0.0, 1.0) * 255.0 + 0.5) as u8
-}
-
-/// Edge-aware a-trous filter: smooths noise but keeps edges where albedo or
-/// normals change. Works on demodulated light (color / albedo).
-fn denoise(color: &[Vec3], albedo: &[Vec3], normal: &[Vec3], w: usize, h: usize) -> Vec<Vec3> {
-    let eps = Vec3::splat(0.02);
-    let mut light: Vec<Vec3> = color.iter().zip(albedo).map(|(c, a)| *c / (*a + eps)).collect();
-    const K: [f32; 5] = [1.0 / 16.0, 1.0 / 4.0, 3.0 / 8.0, 1.0 / 4.0, 1.0 / 16.0];
-    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).min(16);
-    let rows_per = h.div_ceil(threads).max(1);
-    for pass in 0..5 {
-        let step = 1usize << pass;
-        let src = light.clone();
-        let sigma_l = 4.0 / (1 << pass) as f32 + 0.5;
-        let src = &src;
-        // rows in parallel: each thread fills its own band of `light`
-        let lim = crate::deadline::current();
-        crate::par::scope(|s| {
-            for (band, out) in light.chunks_mut(rows_per * w).enumerate() {
-                s.spawn(move || {
-                    crate::deadline::adopt(lim);
-                    let y0 = band * rows_per;
-                    for (r, row) in out.chunks_mut(w).enumerate() {
-                        if crate::deadline::over() {
-                            return;
-                        }
-                        let y = y0 + r;
-                        for x in 0..w {
-                            let i = y * w + x;
-                            let (c0, n0, a0) = (src[i], normal[i], albedo[i]);
-                            let l0 = c0.dot(Vec3::new(0.2126, 0.7152, 0.0722));
-                            let (mut sum, mut wsum) = (Vec3::ZERO, 0.0f32);
-                            for (ky, wy) in K.iter().enumerate() {
-                                let yy = y as isize + (ky as isize - 2) * step as isize;
-                                if yy < 0 || yy >= h as isize {
-                                    continue;
-                                }
-                                for (kx, wx) in K.iter().enumerate() {
-                                    let xx = x as isize + (kx as isize - 2) * step as isize;
-                                    if xx < 0 || xx >= w as isize {
-                                        continue;
-                                    }
-                                    let j = yy as usize * w + xx as usize;
-                                    let wn = n0.dot(normal[j]).max(0.0).powi(32);
-                                    if wn < 1e-4 {
-                                        continue;
-                                    }
-                                    let lj = src[j].dot(Vec3::new(0.2126, 0.7152, 0.0722));
-                                    // albedo and brightness weights in one exp
-                                    let wt = wy * wx * wn * (-(a0 - albedo[j]).length_squared() * 60.0 - (l0 - lj).abs() / sigma_l).exp();
-                                    sum += src[j] * wt;
-                                    wsum += wt;
-                                }
-                            }
-                            row[x] = if wsum > 0.0 { sum / wsum } else { c0 };
-                        }
-                    }
-                });
-            }
-        });
-    }
-    light.iter().zip(albedo).map(|(l, a)| *l * (*a + eps)).collect()
 }
 
 /// The most work one render may ask for: pixels x samples x bounces.
@@ -853,21 +924,49 @@ pub struct Progress {
     /// samples per pixel so far
     pub spp: u32,
     passes: u32,
+    cleaning: Cleaning,
+}
+
+/// When a picture that sharpens in passes is worth cleaning: the denoiser costs a part of a second on a computer, and many
+/// in a browser tab, which has one core. In between, the last cleaned picture stays up.
+#[derive(Default)]
+struct Cleaning {
+    /// what the last cleaning took (s), and the tracing since
+    took: Option<f64>,
+    traced: f64,
+    last: Option<RgbImage>,
+}
+
+/// What cleaning takes per pixel before it has been timed (s).
+const CLEAN_SECS_PER_PIXEL: f64 = if cfg!(target_arch = "wasm32") { 2e-5 } else { 1e-6 };
+/// A first cleaning this short (s) is done right away.
+const CLEAN_AT_ONCE: f64 = 1.5;
+/// Cleaning may take this share of the time, not more (until the last pass).
+const CLEAN_SHARE: f64 = 0.33;
+
+impl Cleaning {
+    fn due(&self, pixels: usize) -> bool {
+        let cost = self.took.unwrap_or(pixels as f64 * CLEAN_SECS_PER_PIXEL);
+        (self.last.is_none() && cost <= CLEAN_AT_ONCE) || cost <= self.traced * CLEAN_SHARE
+    }
 }
 
 /// Add `o.samples` samples per pixel to `prev` (when it's of the same
-/// thing, `key`), or start over. Returns the progress and the denoised
-/// picture so far.
-pub fn progressive(prev: Option<Progress>, key: String, m: &Model, o: &PtOpts) -> (Progress, RgbImage) {
+/// thing, `key`), or start over. Returns the progress and the picture so
+/// far. The `last` pass is always cleaned (with `o.denoise`), the others
+/// when it is worth the wait (`Cleaning`).
+pub fn progressive(prev: Option<Progress>, key: String, m: &Model, o: &PtOpts, last: bool) -> (Progress, RgbImage) {
     let limited = o.limited();
     let o = &limited;
     let (w, h) = (o.width.max(16) as usize, o.height.max(16) as usize);
     let mut p = match prev {
         Some(p) if p.key == key && p.w == w && p.h == h => p,
-        _ => Progress { key, scene: build_scene(m, o), w, h, color: vec![Vec3::ZERO; w * h], albedo: vec![Vec3::ZERO; w * h], normal: vec![Vec3::ZERO; w * h], sky: vec![0.0; w * h], spp: 0, passes: 0 },
+        _ => Progress { key, scene: build_scene(m, o), w, h, color: vec![Vec3::ZERO; w * h], albedo: vec![Vec3::ZERO; w * h], normal: vec![Vec3::ZERO; w * h], sky: vec![0.0; w * h], spp: 0, passes: 0, cleaning: Cleaning::default() },
     };
     let add = o.samples.max(1);
+    let t0 = crate::clock::Instant::now();
     let (c, a, n, sk) = pass(&p.scene, o, w, h, p.passes + 1, add);
+    p.cleaning.traced += t0.elapsed().as_secs_f64();
     for i in 0..w * h {
         p.color[i] += c[i];
         p.albedo[i] += a[i];
@@ -876,22 +975,59 @@ pub fn progressive(prev: Option<Progress>, key: String, m: &Model, o: &PtOpts) -
     }
     p.spp += add;
     p.passes += 1;
-    let img = finish(&p.color, &p.albedo, &p.normal, &p.sky, p.spp, w, h, o);
+    let clean = o.denoise && (last || p.cleaning.due(w * h));
+    if let (true, false, Some(img)) = (o.denoise, clean, &p.cleaning.last) {
+        let img = img.clone();
+        return (p, img);
+    }
+    let t0 = crate::clock::Instant::now();
+    let img = finish(&p.color, &p.albedo, &p.normal, &p.sky, p.spp, w, h, &PtOpts { denoise: clean, ..o.clone() });
+    if clean {
+        p.cleaning = Cleaning { took: Some(t0.elapsed().as_secs_f64()), traced: 0.0, last: Some(img.clone()) };
+    }
     (p, img)
 }
 
-/// Sums of `spp` samples per pixel (color, albedo, normal), on all cores.
-/// `seed` makes each pass's samples different from the last.
-fn pass(scene: &Scene, o: &PtOpts, w: usize, h: usize, seed: u32, spp: u32) -> (Vec<Vec3>, Vec<Vec3>, Vec<Vec3>, Vec<f32>) {
-    let eye = DVec3::from(o.camera.eye).as_vec3();
-    let target = DVec3::from(o.camera.target).as_vec3();
-    let fwd = (target - eye).normalize();
-    let up0 = if fwd.cross(Vec3::Z).length() < 1e-3 { Vec3::Y } else { Vec3::Z };
-    let right = fwd.cross(up0).normalize();
-    let up = right.cross(fwd);
-    let tan = (o.camera.fov.to_radians() as f32 * 0.5).tan();
-    let aspect = w as f32 / h as f32;
+/// Per pixel, summed over its samples: light, albedo, normal, and how many saw the sky.
+type Sums = (Vec<Vec3>, Vec<Vec3>, Vec<Vec3>, Vec<f32>);
 
+/// The camera, ready to send rays from.
+struct View {
+    eye: Vec3,
+    fwd: Vec3,
+    right: Vec3,
+    up: Vec3,
+    /// of half the angle it sees, up and down
+    tan: f32,
+    aspect: f32,
+}
+
+impl View {
+    fn of(o: &PtOpts, w: usize, h: usize) -> View {
+        let eye = DVec3::from(o.camera.eye).as_vec3();
+        let fwd = (DVec3::from(o.camera.target).as_vec3() - eye).normalize();
+        let up0 = if fwd.cross(Vec3::Z).length() < 1e-3 { Vec3::Y } else { Vec3::Z };
+        let right = fwd.cross(up0).normalize();
+        View { eye, fwd, right, up: right.cross(fwd), tan: (o.camera.fov.to_radians() as f32 * 0.5).tan(), aspect: w as f32 / h as f32 }
+    }
+}
+
+/// Sums of `spp` samples per pixel, on the graphics card or else on all cores.
+/// `seed` makes each pass's samples different from the last.
+fn pass(scene: &Scene, o: &PtOpts, w: usize, h: usize, seed: u32, spp: u32) -> Sums {
+    let view = View::of(o, w, h);
+    #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+    if let Some(sums) = gpu::pass(scene, &view, o, w, h, seed, spp) {
+        crate::deadline::poll_now();
+        return sums;
+    }
+    let sums = pass_on_processor(scene, &view, o, w, h, seed, spp);
+    crate::deadline::poll_now();
+    sums
+}
+
+fn pass_on_processor(scene: &Scene, view: &View, o: &PtOpts, w: usize, h: usize, seed: u32, spp: u32) -> Sums {
+    let View { eye, fwd, right, up, tan, aspect } = *view;
     let mut color = vec![Vec3::ZERO; w * h];
     let mut albedo = vec![Vec3::ZERO; w * h];
     let mut normal = vec![Vec3::ZERO; w * h];
@@ -931,7 +1067,7 @@ fn pass(scene: &Scene, o: &PtOpts, w: usize, h: usize, seed: u32, spp: u32) -> (
                             return;
                         }
                         for x in 0..w {
-                            let mut r = Rng::new(((y * w + x) as u64) << 8 | 1 ^ (seed as u64).wrapping_mul(0x2545_F491_4F6C_DD1D));
+                            let mut r = Rng::new(((seed as u64) << 32) | (y * w + x) as u64);
                             let (mut acc, mut aa, mut an, mut miss) = (Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, 0.0f32);
                             for _ in 0..spp {
                                 let px = (x as f32 + r.f()) / w as f32 * 2.0 - 1.0;
@@ -958,7 +1094,6 @@ fn pass(scene: &Scene, o: &PtOpts, w: usize, h: usize, seed: u32, spp: u32) -> (
             });
         }
     });
-    crate::deadline::poll_now();
     (color, albedo, normal, skyc)
 }
 
@@ -968,7 +1103,7 @@ fn finish(color: &[Vec3], albedo: &[Vec3], normal: &[Vec3], sky: &[f32], spp: u3
     let color: Vec<Vec3> = color.iter().map(|c| *c * k).collect();
     let albedo: Vec<Vec3> = albedo.iter().map(|c| *c * k).collect();
     let normal: Vec<Vec3> = normal.iter().map(|c| c.normalize_or_zero()).collect();
-    let final_color = if o.denoise { denoise(&color, &albedo, &normal, w, h) } else { color };
+    let final_color = if o.denoise { crate::denoise::clean(&color, &albedo, &normal, w, h) } else { color };
     let mut img = RgbImage::new(w as u32, h as u32);
     for (i, p) in img.pixels_mut().enumerate() {
         let c = aces(final_color[i] * o.exposure);
@@ -1026,4 +1161,34 @@ pub fn sun_dir(azimuth: f64, altitude: f64) -> DVec3 {
     let (az, al) = (azimuth.to_radians(), altitude.to_radians());
     // +Y is north, +X east
     DVec3::new(az.sin() * al.cos(), az.cos() * al.cos(), al.sin()).normalize()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pass_is_cleaned_when_it_is_worth_the_wait() {
+        let due = |took, traced, last: bool| Cleaning { took, traced, last: last.then(|| RgbImage::new(1, 1)) }.due(960 * 600);
+        assert!(due(None, 0.1, false), "a small first picture, at once");
+        assert!(!due(Some(20.0), 5.0, false), "not where it takes far longer than the pass");
+        assert!(!due(Some(1.0), 1.0, true) && due(Some(1.0), 4.0, true), "then a third of the time at most");
+    }
+
+    /// Pixels side by side must not draw alike: their grain was streaks, which no denoiser can tell from texture (#42).
+    #[test]
+    fn pixels_side_by_side_draw_unrelated_numbers() {
+        for draw in 0..6 {
+            for apart in [1u64, 8, 640, 1 << 32] {
+                let at = |seed: u64| {
+                    let mut r = Rng::new(seed);
+                    (0..draw).for_each(|_| _ = r.f());
+                    r.f() as f64 - 0.5
+                };
+                let n = 4000;
+                let corr = (0..n).map(|i| at(i) * at(i + apart)).sum::<f64>() / n as f64 * 12.0;
+                assert!(corr.abs() < 0.08, "draw {draw}, pixels {apart} apart: {corr}");
+            }
+        }
+    }
 }

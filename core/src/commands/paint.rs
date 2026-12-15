@@ -100,7 +100,7 @@ impl Engine {
                 std::fs::write(&path, serde_json::to_string_pretty(&skin)?)?;
                 json!({"path": path.to_string_lossy()})
             }
-            Command::Material { name, color, roughness, metalness, glass, emission } => {
+            Command::Material { name, color, roughness, metalness, glass, emission, roughness_map, metalness_map, normal_map, normal_strength } => {
                 let mat = m.materials.entry(name.clone()).or_default();
                 if let Some(c) = color {
                     mat.color = c;
@@ -118,8 +118,60 @@ impl Engine {
                 if let Some(e) = emission {
                     mat.emission = Some(if e.is_finite() { e.clamp(0.0, 100.0) } else { 0.0 });
                 }
+                // the pictures are checked before anything on the material changes
+                let mut maps = mat.maps.clone().unwrap_or_default();
+                for (what, new, slot) in [("roughness map", roughness_map, &mut maps.roughness), ("metalness map", metalness_map, &mut maps.metalness), ("normal map", normal_map, &mut maps.normal)] {
+                    match new {
+                        Some(d) if d.is_empty() => *slot = None,
+                        Some(d) => {
+                            crate::safety::check_picture(&d).map_err(|e| anyhow::anyhow!("{what} for {name}: {e}"))?;
+                            *slot = Some(d);
+                        }
+                        None => {}
+                    }
+                }
+                if let Some(s) = normal_strength {
+                    maps.normal_strength = if s.is_finite() { s.clamp(0.0, crate::model::MAX_NORMAL_STRENGTH) } else { 1.0 };
+                }
+                if !maps.is_empty() && mat.texture.is_none() {
+                    bail!("{name}: lay its picture on first (texture): the roughness, metalness and normal maps are laid the way it is");
+                }
+                mat.maps = (!maps.is_empty()).then_some(maps);
                 json!({"material": name})
             }
+            Command::Hdri { data, rotation, strength, clear } => {
+                if clear {
+                    self.model.hdri = None;
+                    return Ok(json!({"hdri": null}));
+                }
+                // the file is read through before anything changes: a refusal leaves the model as it was
+                let mut hdri = match (&data, self.model.hdri.clone()) {
+                    (Some(_), _) => crate::model::Hdri { data: "".into(), rotation: 0.0, strength: 1.0 },
+                    (None, Some(h)) => h,
+                    (None, None) => bail!("give the HDRI picture (data)"),
+                };
+                let mut size = None;
+                if let Some(d) = data {
+                    let bytes = crate::hdri::decode_data(&d)?;
+                    let hdr = crate::hdri::parse(&bytes)?;
+                    size = Some([hdr.w, hdr.h]);
+                    use base64::Engine as _;
+                    hdri.data = base64::engine::general_purpose::STANDARD.encode(&bytes).into();
+                }
+                if let Some(r) = rotation {
+                    hdri.rotation = if r.is_finite() { r.rem_euclid(360.0) } else { 0.0 };
+                }
+                if let Some(s) = strength {
+                    hdri.strength = if s.is_finite() { s.clamp(0.0, crate::hdri::MAX_STRENGTH) } else { 1.0 };
+                }
+                let reply = json!({"hdri": {"rotation": hdri.rotation, "strength": hdri.strength, "size": size}});
+                self.model.hdri = Some(hdri);
+                reply
+            }
+            Command::HdriInfo => match &self.model.hdri {
+                Some(h) => json!({"hdri": {"data": &*h.data, "rotation": h.rotation, "strength": h.strength}}),
+                None => json!({"hdri": null}),
+            },
             other => unreachable!("command routed to the wrong group: {other:?}"),
         })
     }

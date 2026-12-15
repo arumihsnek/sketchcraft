@@ -3,8 +3,51 @@
 
 use super::*;
 
+/// The commands that read the web and the kept files and never the model: the plugin library's list and pictures and
+/// the warehouse's index, pictures and model files. The app runs them for the person without holding the engine, so a
+/// slow download never makes an edit (or the next download) wait behind it.
+fn is_detached(cmd: &Command) -> bool {
+    matches!(cmd, Command::PluginLibrary | Command::PluginLibraryPicture { .. } | Command::Warehouse | Command::WarehouseGet { .. } | Command::WarehousePicture { .. })
+}
+
+fn run_detached(cmd: Command) -> Result<Value> {
+    Ok(match cmd {
+        Command::PluginLibrary => crate::plugcatalog::library()?,
+        Command::PluginLibraryPicture { id, n } => crate::plugcatalog::picture(&id, n)?,
+        Command::Warehouse => crate::warehouse::browse()?,
+        Command::WarehouseGet { model, variant } => crate::warehouse::fetch(&model, &variant)?,
+        Command::WarehousePicture { model, variant } => crate::warehouse::picture(&model, &variant)?,
+        _ => bail!("not a command that works without the model"),
+    })
+}
+
+/// The person's `cmd`, run without an engine, when it is one of the detached commands (`is_detached`); None for anything
+/// else, and for a plugin or an agent (their calls always go through the engine, which refuses these: core/src/policy.rs).
+/// The same checks and the same reply as the engine gives.
+pub fn exec_detached(caller: &Caller, cmd: &Value) -> Option<Value> {
+    if !matches!(caller, Caller::Ui) {
+        return None;
+    }
+    let mut v = cmd.clone();
+    let command = serde_json::from_value::<Command>(v.clone()).ok().filter(is_detached)?;
+    if let Err(e) = crate::policy::vet(caller, &mut v) {
+        return Some(json!({"ok": false, "error": e}));
+    }
+    let reply = std::panic::catch_unwind(|| run_detached(command)).unwrap_or_else(|_| Err(anyhow::anyhow!("SketchCraft hit a bug running that.")));
+    Some(match reply {
+        Ok(mut r) => {
+            r["ok"] = json!(true);
+            r
+        }
+        Err(e) => json!({"ok": false, "error": e.to_string()}),
+    })
+}
+
 impl Engine {
     pub(super) fn run_library(&mut self, cmd: Command) -> Result<Value> {
+        if is_detached(&cmd) {
+            return run_detached(cmd);
+        }
         let m: &mut Model = active_model!(self);
         Ok(match cmd {
             Command::Plugins => crate::plugins::list(),
@@ -25,12 +68,7 @@ impl Engine {
             }
             Command::PluginSample { id, name } => crate::plugins::sample(&id, &name)?,
             Command::RemovePlugin { id } => crate::plugins::remove(&id)?,
-            Command::PluginLibrary => crate::plugcatalog::library()?,
             Command::PluginLibraryInstall { id, preview, replace } => crate::plugcatalog::install(&id, preview, replace)?,
-            Command::PluginLibraryPicture { id, n } => crate::plugcatalog::picture(&id, n)?,
-            Command::Warehouse => crate::warehouse::browse()?,
-            Command::WarehouseGet { model, variant } => crate::warehouse::fetch(&model, &variant)?,
-            Command::WarehousePicture { model, variant } => crate::warehouse::picture(&model, &variant)?,
             Command::SaveText { path, text } => {
                 crate::safety::write_atomic(&path, text.as_bytes())?;
                 json!({"path": path})

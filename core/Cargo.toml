@@ -1,6 +1,6 @@
 [package]
 name = "sketchcraft-core"
-version = "0.3.19"
+version = "0.3.20"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/jasonsutter87/sketchcraft"
@@ -22,6 +22,8 @@ flate2 = "1"
 font8x8 = "0.3"
 geo = "0.33"
 glam = { version = "0.30", features = ["serde"] }
+# the maths shared with the window, which runs it as WebAssembly (#729)
+viewmath = { package = "sketchcraft-viewmath", path = "../viewmath" }
 pdf-writer = "=0.15.0"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "tiff", "bmp", "gif"] }
 skrifa = "=0.42.1"
@@ -34,6 +36,15 @@ zip = { version = "9", default-features = false, features = ["deflate"] }
 [target.'cfg(unix)'.dependencies]
 # O_NOFOLLOW for files an agent or a plugin writes (safety::write_output)
 libc = "0.2"
+
+[target.'cfg(target_os = "android")'.dependencies]
+# Android has no curl: downloads run in this process (plugnet::download_in_process). rustls with the bundled web roots,
+# (ureq bundles the webpki roots), no OpenSSL and no native TLS; nothing here is built for desktop or the browser.
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+
+[target.'cfg(not(any(target_arch = "wasm32", target_os = "android")))'.dependencies]
+# Render on the graphics card (pt/gpu.rs): Metal, DirectX 12 and Vulkan; the processor does it where there is none
+wgpu = { version = "=31.0.1", default-features = false, features = ["std", "wgsl", "metal", "dx12", "vulkan"] }
 
 [dev-dependencies]
 zip = { version = "9", default-features = false, features = ["deflate"] }

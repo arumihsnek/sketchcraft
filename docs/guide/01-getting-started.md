@@ -48,16 +48,40 @@ panel.
 
 | | |
 | --- | --- |
+| **Menu bar** (top left) | **File**, **Edit**, **View**, **Camera**, **Draw**, **Tools**, **Window** and **Help**. **Window** opens the panels (see below) |
 | **Workspace tabs** (top) | **Model**, **Arch**, **Design**, **Previz** and **Layout**: each arranges the tools and panels for one job (see [Themes and workspaces](07-themes.md#workspaces)) |
 | **Tool bar** | the drawing and editing tools. Tools that don't fit sit behind **+N more** (type to find one). The paint color sits beside the **Paint Bucket** |
-| **View bar** | Iso, Top, Front, Right, Fit; **4 Views**; X-Ray, Shadows, Edges, Parallel; Notes; Plan |
+| **View bar** | Iso, Top, Front, Right, Fit, and the previous and next view; **4 Views**; X-Ray, Back Edges, Shadows, Live, Edges, Parallel; Notes, Help; **Sketch** (the [Scratchpad](#the-scratchpad)); Plan |
 | **Axis gizmo** (top right of the model) | drag to orbit; click an axis to look along it (Z is the top view) |
 | **Left panel** | Outliner (everything in the model), Library (doors, trees, cars, people…), Views (saved scenes). The **Model** tab starts without it, to give the model the room: **View › Left panel** brings it back |
-| **Right panel** | the model's settings, or whatever you've selected: its position and size, paint, finish |
+| **Right panel** | in **Model**, the **Channel Box**, **Attributes** and **Outliner** tabs (see below); in the other workspaces, the settings for that job |
 | **Value box** | type exact sizes while a tool runs |
 | **Shift+S** | search every command by name |
 | **?** | every keyboard shortcut |
 | **Learn** | short lessons that watch you do each step, and demos to watch |
+
+![The Window menu](images/window-menu.jpg)
+
+**The Window menu** brings up the panels and settings: **Outliner**, **Library**, **Views and scenes**, **Entity info**,
+**UV editor**, **Scratchpad**, **Graph Editor**, **Dope Sheet**, **Display settings…**, then **Settings…** (**⌘,**),
+**Themes…**, **Customize shortcuts…**, **3D mouse…** and **Manage plugins…**. A panel that doesn't apply to the
+workspace you are in (the Library in Layout, say) is greyed out. **Settings…** holds the things you set once: **Language**,
+**Units**, the **Theme** (it opens **Themes…**), how a selection looks (colour, edge width, face tint), the model's
+**Background** and **Face style**, **Autosave**, and buttons for **Customize workspace…**, **Mouse & trackpad…** and
+**Customize shortcuts…**. Changes apply at once.
+
+The **Help** menu has **Welcome…** (the start page, with your recent files and the starter models), **Learn center**,
+**Keyboard shortcuts**, **Search commands…** (**⇧S**), **Report a bug…** and **About SketchCraft** (the version and who
+wrote it).
+
+![The Channel Box shows the picked group's position, turn and size](images/channel-box.jpg)
+
+**Channel Box.** In **Model**, pick a group or component and the right panel's **Channel Box** tab lists its
+**Translate**, **Rotate** and **Scale** (X, Y and Z), its **Visibility**, and its **Material**, **Tag**, **Size**, **Pivot**
+and **Locked**. Type a number and press Enter (Tab goes to the next field). The **Attributes** tab has the same thing as a
+form: **Name**, **Tag**, **Position**, **Size**, **Turn by** and **Flip**, with **Make component**, **Hide** and **Delete**
+and a folded **Paint and textures**. With nothing picked, the Channel Box
+says so and offers **Display settings…**.
 
 **Make room.** Drag the inner edge of a side panel (the Outliner, the right panel, a sidebar) to make it
 wider or narrower; the arrow keys do it too when the edge has focus, and a double-click puts it back. SketchCraft
@@ -91,5 +115,21 @@ finished in Front. Top, Front and Right pan and zoom but don't orbit. Each pane 
 standard views (Iso, Top, Front, Right) act on the pane you are in: press **Front** in the Top pane and it becomes the
 Front pane; press **Iso** and it orbits in perspective. Each pane is named in its corner. Click **4 Views** again to go
 back to one view, which is the pane you were in. SketchCraft remembers your choice for next time.
+
+## The Scratchpad
+
+![The Scratchpad beside the model](images/scratchpad.jpg)
+
+A place to draw an idea out by hand while the model stays in view. **Sketch** on the view bar (or **Window ›
+Scratchpad**) opens it as a panel beside the model; the same button, or its **×**, closes it.
+
+Draw on the white page with the **Pen**, in one of six colours (ink, red, green, blue and so on) and four line widths, or
+rub out with the **Eraser**. **Undo stroke** takes back the last line and **Clear** wipes the page. **Export PNG** and
+**Export SVG** save it as a picture. Sketches are temporary: they last until you close the model, and they never count as a change to it, so nothing asks about
+them when you close. Tick **Save sketches with the model** to keep them in the file; then they come back when you reopen it,
+and a stroke drawn since your last save counts as an unsaved change.
+
+In a **Build with friends** room everyone draws on the same page, each person in their own colour. **Clear** takes out only
+your own lines; the host's clears everyone's. Someone who joins late gets the page with the model.
 
 Next: [Drawing](02-drawing.md)

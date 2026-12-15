@@ -98,11 +98,32 @@ scene.collection.objects.link(cam)
 cam.location = eye
 cam.rotation_euler = (target - eye).to_track_quat("-Z", "Y").to_euler()
 scene.camera = cam
+# a keyed camera: where it is at every frame, as keyframes of Blender's own (they can be edited in the saved scene)
+cameras = (anim or {}).get("cameras") or []
+if cameras:
+    cam.rotation_mode = "QUATERNION"
+    turn = None
+    for i, c in enumerate(cameras):
+        at, to = Vector(c["eye"]), Vector(c["target"])
+        q = (to - at).to_track_quat("-Z", "Y")
+        # the short way round from the frame before
+        if turn is not None and q.dot(turn) < 0:
+            q.negate()
+        turn = q
+        cam.location, cam.rotation_quaternion = at, q
+        cam_data.angle_y = math.radians(c["fov"])
+        f = scene.frame_start + i
+        cam.keyframe_insert("location", frame=f)
+        cam.keyframe_insert("rotation_quaternion", frame=f)
+        cam_data.keyframe_insert("lens", frame=f)
+    say("camera keys:", len(cameras))
+    scene.frame_set(scene.frame_start)
 
-# ---- the sun, and a sky to match ----------------------------------------------------------------------------------
+# ---- the sun, and a sky to match (or an HDRI, which is the light itself) ----------------------------------------------------------------------------------
 to_sun = Vector(cfg["sun"]).normalized()  # pointing at the sun
 sun_data = bpy.data.lights.new("Sun", "SUN")
-sun_data.energy = float(cfg.get("sun_strength", 2.0))
+hdri = cfg.get("hdri")  # {path, rotation (degrees, counter-clockwise seen from above), strength}: the picture is the light
+sun_data.energy = 0.0 if hdri else float(cfg.get("sun_strength", 2.0))  # (the sun is in the picture)
 sun_data.angle = math.radians(0.6)  # soft-edged shadows, like a real sun
 # warmth: -1 a cool blue-hour light, 0 white daylight, 1 a warm golden-hour light
 warmth = max(-1.0, min(1.0, float(cfg.get("warmth", 0.0))))
@@ -119,7 +140,30 @@ world.use_nodes = True
 nodes, links = world.node_tree.nodes, world.node_tree.links
 background = nodes.get("Background")
 background.inputs["Strength"].default_value = float(cfg.get("sky_strength", 0.15))
-if cfg.get("background"):
+if hdri:
+    # Blender's equirectangular world is laid the way SketchCraft's own renders lay it (the middle of the picture looks along +X),
+    # so only the turn is added. A Mapping node turns the lookup, which turns the picture the other way: hence the minus.
+    env = nodes.new("ShaderNodeTexEnvironment")
+    env.image = bpy.data.images.load(hdri["path"])
+    coords = nodes.new("ShaderNodeTexCoord")
+    mapping = nodes.new("ShaderNodeMapping")
+    mapping.inputs["Rotation"].default_value = (0.0, 0.0, -math.radians(float(hdri.get("rotation", 0.0))))
+    links.new(coords.outputs["Generated"], mapping.inputs["Vector"])
+    links.new(mapping.outputs["Vector"], env.inputs["Vector"])
+    links.new(env.outputs["Color"], background.inputs["Color"])
+    background.inputs["Strength"].default_value = float(hdri.get("strength", 1.0))  # (the sky strength is for the made-up sky)
+    if cfg.get("background"):
+        # a plain backdrop where the camera sees the sky, the picture still lights the model
+        light = nodes.new("ShaderNodeLightPath")
+        mix = nodes.new("ShaderNodeMixShader")
+        plain = nodes.new("ShaderNodeBackground")
+        r, g, b = cfg["background"]
+        plain.inputs["Color"].default_value = (r, g, b, 1.0)
+        links.new(light.outputs["Is Camera Ray"], mix.inputs["Fac"])
+        links.new(background.outputs["Background"], mix.inputs[1])
+        links.new(plain.outputs["Background"], mix.inputs[2])
+        links.new(mix.outputs["Shader"], nodes["World Output"].inputs["Surface"])
+elif cfg.get("background"):
     r, g, b = cfg["background"]
     background.inputs["Color"].default_value = (r, g, b, 1.0)
 else:

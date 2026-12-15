@@ -23,6 +23,8 @@ full list, and **Shift+S** to find any command by name.
 | ⌘Z / ⇧⌘Z | undo / redo |
 | ⌘N, ⌘O, ⌘S, ⇧⌘S | new, open, save, save as |
 | ⌘I | import |
+| ⌘, | Settings (**Window › Settings…**) |
+| ⇧⌘W | Zoom Window |
 | → ← ↑ | lock the red, green or blue axis |
 | Shift (while drawing) | hold the current lock |
 | Esc | cancel, or close a group |
