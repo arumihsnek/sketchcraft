@@ -1823,6 +1823,7 @@ export default {
   "app.floorPlanX": "Grundriss ✕",
   "app.sectionX": "Schnitt ✕",
   "app.value": "Wert",
+  "app.valueEnter": "Eingabe",
   "app.typeEnter": "eingeben, dann Eingabe",
   "app.photoDefault": "Foto {n}",
   "app.newModelSay": "Neues Modell ({name}) in {units}. ⌘Z bringt das letzte zurück.",

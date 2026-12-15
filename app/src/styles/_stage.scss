@@ -158,6 +158,41 @@
       box-shadow: 0 0 0 2px var(--accent);
     }
   }
+
+  .measure-actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+
+    button {
+      height: 28px;
+      padding: 0 8px;
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      background: var(--bg);
+      color: var(--text);
+      font: inherit;
+      font-size: $font-s;
+      cursor: pointer;
+
+      &:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
+    }
+
+    .measure-enter:not(:disabled) {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+  }
+}
+
+/* On a computer the actions appear while the box is being edited; on touch screens they stay visible. */
+@media (pointer: fine) {
+  .measure:not(:focus-within) .measure-actions {
+    display: none;
+  }
 }
 
 .working {

@@ -1823,6 +1823,7 @@ export default {
   "app.floorPlanX": "フロアプラン ✕",
   "app.sectionX": "断面 ✕",
   "app.value": "値",
+  "app.valueEnter": "確定",
   "app.typeEnter": "入力して Enter",
   "app.photoDefault": "写真 {n}",
   "app.newModelSay": "新しい{name}モデル（単位：{units}）を作成しました。⌘Z で前のモデルに戻せます。",

@@ -1823,6 +1823,7 @@ export default {
   "app.floorPlanX": "Rzut piętra ✕",
   "app.sectionX": "Przekrój ✕",
   "app.value": "Wartość",
+  "app.valueEnter": "Zatwierdź",
   "app.typeEnter": "wpisz, potem Enter",
   "app.photoDefault": "Zdjęcie {n}",
   "app.newModelSay": "Nowy model {name}, w jednostce: {units}. ⌘Z przywraca poprzedni.",

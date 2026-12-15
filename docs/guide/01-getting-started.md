@@ -103,7 +103,8 @@ doesn't undo a click already made.
 
 On a touch screen one finger draws and two fingers move the view. Turn on **Fingers navigate the view only**
 in **Mouse & trackpad…** to reserve fingers for the camera: one finger orbits, two pinch, and a placed first
-corner stays put while you look around.
+corner stays put while you look around. Tap the Value box to type a measurement with the on-screen keyboard;
+tap **Enter** to apply it or **Cancel** to drop it.
 
 **A 3D mouse (3Dconnexion SpaceMouse)** orbits, pans and zooms too, in the desktop app on macOS, Windows and Linux.
 Push or lift the cap to pan, push it away or pull it back to zoom, tilt it forward and back to orbit up and down, and

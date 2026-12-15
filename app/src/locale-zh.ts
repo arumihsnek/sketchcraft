@@ -1823,6 +1823,7 @@ export default {
   "app.floorPlanX": "平面图 ✕",
   "app.sectionX": "剖切 ✕",
   "app.value": "数值",
+  "app.valueEnter": "确定",
   "app.typeEnter": "输入后按回车",
   "app.photoDefault": "照片 {n}",
   "app.newModelSay": "已新建{name}模型，单位为{units}。按 ⌘Z 可找回上一个。",

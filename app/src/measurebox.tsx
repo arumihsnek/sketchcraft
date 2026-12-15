@@ -26,13 +26,33 @@ export function subscribeReading(f: () => void) {
 }
 
 /** The box's label and field: what is typed, over what is measured. */
-export function MeasureFields({ ref, typed, onChange, onKeyDown }: { ref: Ref<HTMLInputElement>; typed: string; onChange: (e: ChangeEvent<HTMLInputElement>) => void; onKeyDown: (e: KeyboardEvent<HTMLInputElement>) => void }) {
+export function MeasureFields({ ref, typed, onChange, onKeyDown, onCancel }: { ref: Ref<HTMLInputElement>; typed: string; onChange: (e: ChangeEvent<HTMLInputElement>) => void; onKeyDown: (e: KeyboardEvent<HTMLInputElement>) => void; onCancel: () => void }) {
   const { t } = useLocale();
   const { label, value } = useSyncExternalStore(subscribeReading, reading);
   return (
     <>
       <label className={label ? "" : "idle"}>{label || t("app.value")}</label>
-      <input ref={ref} value={typed} placeholder={value || t("app.typeEnter")} onChange={onChange} onKeyDown={onKeyDown} />
+      <input
+        ref={ref}
+        value={typed}
+        placeholder={value || t("app.typeEnter")}
+        onChange={onChange}
+        onKeyDown={onKeyDown}
+        inputMode="text"
+        enterKeyHint="done"
+        autoComplete="off"
+        autoCorrect="off"
+        autoCapitalize="off"
+        spellCheck={false}
+      />
+      <div className="measure-actions">
+        <button type="submit" className="measure-enter" disabled={!typed.trim()}>
+          {t("app.valueEnter")}
+        </button>
+        <button type="button" className="measure-cancel" onClick={onCancel}>
+          {t("dialog.cancel")}
+        </button>
+      </div>
     </>
   );
 }

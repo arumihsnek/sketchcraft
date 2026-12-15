@@ -1823,6 +1823,7 @@ export default {
   "app.floorPlanX": "Planta ✕",
   "app.sectionX": "Seção ✕",
   "app.value": "Valor",
+  "app.valueEnter": "Enter",
   "app.typeEnter": "digite e pressione Enter",
   "app.photoDefault": "Foto {n}",
   "app.newModelSay": "Novo modelo {name}, em {units}. ⌘Z traz de volta o anterior.",

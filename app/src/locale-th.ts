@@ -1823,6 +1823,7 @@ export default {
   "app.floorPlanX": "แปลนพื้น ✕",
   "app.sectionX": "ภาพตัด ✕",
   "app.value": "ค่า",
+  "app.valueEnter": "ตกลง",
   "app.typeEnter": "พิมพ์ แล้ว Enter",
   "app.photoDefault": "ภาพถ่าย {n}",
   "app.newModelSay": "โมเดล {name} ใหม่ หน่วย{units} ⌘Z เรียกอันก่อนหน้ากลับมา",

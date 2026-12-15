@@ -1823,6 +1823,7 @@ export default {
   "app.floorPlanX": "Denah lantai ✕",
   "app.sectionX": "Potongan ✕",
   "app.value": "Nilai",
+  "app.valueEnter": "Masukkan",
   "app.typeEnter": "ketik, lalu Enter",
   "app.photoDefault": "Foto {n}",
   "app.newModelSay": "Model {name} baru, dalam {units}. ⌘Z mengembalikan yang terakhir.",

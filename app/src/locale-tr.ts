@@ -1823,6 +1823,7 @@ export default {
   "app.floorPlanX": "Kat planı ✕",
   "app.sectionX": "Kesit ✕",
   "app.value": "Değer",
+  "app.valueEnter": "Gir",
   "app.typeEnter": "yazın, sonra Enter",
   "app.photoDefault": "Fotoğraf {n}",
   "app.newModelSay": "Yeni {name} modeli, {units} cinsinden. ⌘Z öncekini geri getirir.",

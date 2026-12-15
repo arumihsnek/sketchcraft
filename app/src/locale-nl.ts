@@ -1823,6 +1823,7 @@ export default {
   "app.floorPlanX": "Plattegrond ✕",
   "app.sectionX": "Doorsnede ✕",
   "app.value": "Waarde",
+  "app.valueEnter": "Enter",
   "app.typeEnter": "typ, dan Enter",
   "app.photoDefault": "Foto {n}",
   "app.newModelSay": "Nieuw {name}-model, in {units}. ⌘Z brengt het vorige terug.",

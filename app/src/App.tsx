@@ -451,8 +451,13 @@ function ModelingApp() {
     setTyped("");
     typedRef.current?.blur();
   };
+  const cancelTyped = () => {
+    setTyped("");
+    typedRef.current?.blur();
+    api.current?.cancelOp();
+  };
   const onTypedKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Escape") return (setTyped(""), typedRef.current?.blur(), api.current?.cancelOp());
+    if (e.key === "Escape") return cancelTyped();
     // Android / ChromeOS hardware keyboard (#489): take the key by its position when the IME hides what it is
     if (e.metaKey || e.ctrlKey || e.altKey || !(isAndroidUA() || isOpaqueKey(e.nativeEvent))) return;
     const tok = typedToken(e.nativeEvent);
@@ -2562,7 +2567,7 @@ function ModelingApp() {
             submitTyped(typed);
           }}
         >
-          <MeasureFields ref={typedRef} typed={typed} onChange={(e) => Date.now() - handKey.current > 100 && setTyped(e.target.value)} onKeyDown={onTypedKeyDown} />
+          <MeasureFields ref={typedRef} typed={typed} onChange={(e) => Date.now() - handKey.current > 100 && setTyped(e.target.value)} onKeyDown={onTypedKeyDown} onCancel={cancelTyped} />
         </form>
         </>
         )}

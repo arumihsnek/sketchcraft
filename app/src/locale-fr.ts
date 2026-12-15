@@ -1823,6 +1823,7 @@ export default {
   "app.floorPlanX": "Plan d'étage ✕",
   "app.sectionX": "Coupe ✕",
   "app.value": "Valeur",
+  "app.valueEnter": "Entrée",
   "app.typeEnter": "saisissez, puis Entrée",
   "app.photoDefault": "Photo {n}",
   "app.newModelSay": "Nouveau modèle {name}, en {units}. ⌘Z ramène le précédent.",

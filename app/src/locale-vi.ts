@@ -1823,6 +1823,7 @@ export default {
   "app.floorPlanX": "Mặt bằng ✕",
   "app.sectionX": "Mặt cắt ✕",
   "app.value": "Giá trị",
+  "app.valueEnter": "Nhập",
   "app.typeEnter": "nhập, rồi Enter",
   "app.photoDefault": "Ảnh {n}",
   "app.newModelSay": "Mô hình {name} mới, theo {units}. ⌘Z sẽ đưa mô hình trước trở lại.",

@@ -16,12 +16,15 @@ changes that boundary, the snap rules in `viewmath` or the model.
 - `touchNav` in `MousePrefs` (off by default) reserves fingers for camera navigation: one finger orbits
   instead of using the tool, two still pinch, and an anchored tool operation is left alone until all fingers
   lift. `ViewportPointers` still stops mixed devices reaching OrbitControls.
+- The Value box remains the single parser. On touch, tapping its input opens the platform keyboard; its
+  visible Enter and Cancel buttons call the existing submit and cancel paths, as Escape and form submit do on
+  a computer. No second numeric grammar or custom keypad.
 - No pressure, tilt, eraser tool or palm detection. A palm arriving first can still start a tool. A driver
   that sends only mouse events can't be distinguished from a mouse.
 
 ## Checking a device
 
-Run `node tools/ui-tests/run.mjs pen-input gestures-and-escape right-click` as in [CONTRIBUTING](../../CONTRIBUTING.md).
+Run `node tools/ui-tests/run.mjs pen-input touch-value gestures-and-escape right-click` as in [CONTRIBUTING](../../CONTRIBUTING.md).
 The pen suite uses Chromium's DevTools Protocol, not a digitizer. It injects `pointercancel` separately and
 asks the browser to release real capture. On hardware, use a throwaway document and check:
 
@@ -33,14 +36,14 @@ asks the browser to release real capture. On hardware, use a throwaway document 
    orbit and pinch. Record the OS, web view and observed pointer type, button and buttons if they differ.
 5. Turn on **Fingers navigate the view only**. Place a Rectangle corner, orbit and pinch, then check the
    corner is still there and can be finished after turning the option off.
+6. Tap the Value box, check the platform keyboard opens, enter `2m,1m` and tap Enter; check Cancel drops a
+   pending shape. Try a copy count like `x3` after a Move copy.
 
 ## Possible follow-ups, one change at a time
 
 1. **Palm rejection:** measure contact order and hover on real devices first. Compare against navigation-only
    mode; test intentional finger input immediately after pen use. Don't assume a contact-size threshold.
-2. **Numeric input:** open the existing Value box from touch, with Enter and Cancel. Test units, decimal input,
-   rectangle pairs and copy counts through the existing parser, without a second grammar.
-3. **Virtual modifiers:** try a visible, one-shot Shift or copy modifier and axis locks. Clear on use, cancel,
+2. **Virtual modifiers:** try a visible, one-shot Shift or copy modifier and axis locks. Clear on use, cancel,
    tool change and focus loss; verify keyboard shortcuts still work.
-4. **Radial menu:** only after testing button conflicts, offer a small optional set of existing commands.
+3. **Radial menu:** only after testing button conflicts, offer a small optional set of existing commands.
    Keep right click and camera drag available; dismissing the menu must never issue a tool click.

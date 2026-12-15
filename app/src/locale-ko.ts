@@ -1823,6 +1823,7 @@ export default {
   "app.floorPlanX": "평면도 ✕",
   "app.sectionX": "단면 ✕",
   "app.value": "값",
+  "app.valueEnter": "입력",
   "app.typeEnter": "입력 후 Enter",
   "app.photoDefault": "사진 {n}",
   "app.newModelSay": "새 {name} 모델, {units} 단위. ⌘Z로 이전 모델을 되돌립니다.",

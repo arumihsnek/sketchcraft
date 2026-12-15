@@ -1822,6 +1822,7 @@ export default {
   "app.floorPlanX": "ແປນພື້ນ ✕",
   "app.sectionX": "ໜ້າຕັດ ✕",
   "app.value": "ຄ່າ",
+  "app.valueEnter": "ຕົກລົງ",
   "app.typeEnter": "ພິມ, ແລ້ວກົດ Enter",
   "app.photoDefault": "ຮູບຖ່າຍ {n}",
   "app.newModelSay": "ແບບຈຳລອງ {name} ໃໝ່, ໃນຫົວໜ່ວຍ {units}. ກົດ ⌘Z ເພື່ອນຳອັນຫຼ້າສຸດກັບຄືນມາ.",

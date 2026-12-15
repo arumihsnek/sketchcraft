@@ -1822,6 +1822,7 @@ export default {
   "app.floorPlanX": "Floor plan ✕",
   "app.sectionX": "Section ✕",
   "app.value": "Value",
+  "app.valueEnter": "Enter",
   "app.typeEnter": "type, then Enter",
   "app.photoDefault": "Photo {n}",
   "app.newModelSay": "New {name} model, in {units}. ⌘Z brings the last one back.",
