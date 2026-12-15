@@ -76,6 +76,8 @@ for (const [layout, name] of Object.entries(LAYOUTS)) {
       const view = await box('.viewport');
       const boxes = {};
       for (const [k, s] of Object.entries(OVERLAYS)) boxes[k] = await box(s);
+      // at a narrow width the workspace tabs fold into the ☰ Menu, leaving an empty strip: only an occupied one can cover anything
+      if (boxes.strip && !(await p.locator('.ws-strip button:visible').count())) boxes.strip = null;
 
       const g = boxes.gizmo;
       check(!!g && inside(g, view), `${tag}: the gizmo is fully inside the model view`);

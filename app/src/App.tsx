@@ -1650,6 +1650,16 @@ function ModelingApp() {
     checkForUpdates: checkForUpdatesNow,
     openLink,
   };
+  // Opening any dialog first clears the two full-screen launch takeovers (Welcome, Learn), so nothing stacks over them
+  // (e.g. About from the Help menu while Welcome is still up). Each still re-opens itself last, so it ends up on top.
+  for (const key of Object.keys(menuCtx.open) as (keyof typeof menuCtx.open)[]) {
+    const run = menuCtx.open[key];
+    menuCtx.open[key] = () => {
+      setShowWelcome(false);
+      setShowLearn(false);
+      run();
+    };
+  }
   const menuActions = buildMenuActions(menuCtx);
   const pluginEntries: PluginEntry[] = [
     ...livePlugins.flatMap((pl) => pl.commands.map((c) => ({ key: `${pl.id}:${c.id}`, label: c.label, title: c.hint ?? pl.description, run: () => void runPluginCommand(pl, c.id) }))),
@@ -2272,7 +2282,7 @@ function ModelingApp() {
             </button>
           </div>
           <div className="top-actions">
-            <button className="btn small ghost learn-btn" title={tr("app.learnTip")} onClick={() => setShowLearn(true)}>
+            <button className="btn small ghost learn-btn" title={tr("app.learnTip")} onClick={() => (setShowWelcome(false), setShowLearn(true))}>
               {tr("learn.title")}{lessonsDone().length === 0 && <i className="learn-dot" aria-label={tr("app.new")} />}
             </button>
             {aiOn && (
@@ -2419,7 +2429,7 @@ function ModelingApp() {
                     <circle cx="8" cy="6.5" r="1.6" />
                   </svg>
                 </button>
-                <button onClick={() => setShowLearn(true)} title={tr("app.learnTip2")} aria-label={tr("learn.title")}>
+                <button onClick={() => (setShowWelcome(false), setShowLearn(true))} title={tr("app.learnTip2")} aria-label={tr("learn.title")}>
                   <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true">
                     <circle cx="8" cy="8" r="6.6" />
                     <path d="M8 7.2v4.3M8 4.6v.1" strokeLinecap="round" strokeWidth="1.6" />

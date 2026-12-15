@@ -36,7 +36,8 @@ async function runItem(id, label, selection = [], events = []) {
     const list = await call({ cmd: 'plugins' });
     const pl = list.plugins.find((x) => x.id === id);
     if (!pl) return { error: 'not installed' };
-    const libs = librariesFor(pl, list.plugins);
+    const { libs, clash } = librariesFor(pl, list.plugins);
+    if (clash) return { error: clash };
     const menu = (await runRuby(pl, { libs })).menu;
     const item = menu.indexOf(label);
     if (item < 0) return { error: `no menu item ${label} (has ${menu.join(', ')})` };
