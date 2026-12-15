@@ -3,9 +3,9 @@ import { PlaySession, type PlayHud } from "./play/session";
 import { PlayOverlay, PLAY_PLUGIN } from "./play/overlay";
 import { withoutGroups } from "./play/hide";
 import { findMarkers } from "./play/markers";
-import { animRange, animShown, hasKeys, snap as snapFrame, toFrame } from "./anim";
+import { animRange, animShown, hasKeys, snap as snapFrame, toFrame, type ObjectChannel } from "./anim";
 import { AnimDriver } from "./animdriver";
-import { animState, setAnim, useAnimPick } from "./animstore";
+import { animActions, animState, setAnim, useAnimPick } from "./animstore";
 import { KIND_CHANNELS, clipboardKeys, copyKeys, deleteKeysAt, pasteKeys, setKeys, setTangent } from "./animops";
 import { keyedAfter, type Edit } from "./animkey";
 import { TimeSlider } from "./timeslider";
@@ -1094,7 +1094,7 @@ function ModelingApp() {
         const p = (r.poses as { position: number[]; rotation: number[]; scale: number[]; pivot: number[] }[] | undefined)?.[0];
         if (!r.ok || !p) continue;
         const v = keyedAfter({ position: p.position as [number, number, number], rotation: p.rotation as [number, number, number], scale: p.scale as [number, number, number], pivot: p.pivot as [number, number, number] }, edit);
-        const values = Object.fromEntries(chans.map((c) => [c, v[c]!]));
+        const values = Object.fromEntries(chans.map((c) => [c, v[c as ObjectChannel]!]));
         if ((await exec({ cmd: "anim_key", ids: [id], time: at, values })).ok) n++;
       }
       const end = await exec(b.ok && typeof b.batch === "number" ? { cmd: "end_batch", id: b.batch } : { cmd: "end_batch" });
@@ -1474,6 +1474,7 @@ function ModelingApp() {
         const at = snapFrame(animState().time, fps);
         void setKeys(run, ids, at, fps, KIND_CHANNELS[kind]).then((r) => r.ok && say(tr("anim.keyed").replace("{n}", () => String(ids.length)).replace("{f}", () => String(toFrame(at, fps)))));
       },
+      keyCamera: () => animActions.keyCamera(),
       toggleAuto: () => setAnim({ autoKey: !animState().autoKey }),
       deleteKeys: () => void deleteKeysAt(run, [...sel.groups, ...sel.instances], animState().time),
       copyKeys: () => {
@@ -2521,7 +2522,7 @@ function ModelingApp() {
         <UpdateCard />
         {PLUGINS_UI && <PluginsMovedNotice />}
         {scene && showTimeline && <TimelinePanel scene={scene} run={run} api={api} setTool={chooseTool} onToast={say} onClose={() => setShowTimeline(false)} />}
-        {scene && (animateWs || animWindows > 0) && <AnimDriver scene={scene} run={run} refresh={refresh} sel={sel} onToast={say} keys={animateWs} />}
+        {scene && (animateWs || animWindows > 0) && <AnimDriver view={() => api.current} scene={scene} run={run} refresh={refresh} sel={sel} onToast={say} keys={animateWs} />}
         {scene && (animWindows & 1) !== 0 && <DopeSheetWindow scene={scene} run={run} refresh={refresh} sel={sel} onToast={say} onClose={() => setAnim({ sheet: false })} />}
         {scene && (animWindows & 2) !== 0 && <GraphEditorWindow scene={scene} run={run} refresh={refresh} sel={sel} onToast={say} onClose={() => setAnim({ graph: false })} />}
         {scene && showDisplay && (

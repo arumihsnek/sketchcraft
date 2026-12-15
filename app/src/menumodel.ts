@@ -312,6 +312,7 @@ export const KEY_MENU: Menu = {
     { id: "key.translate", label: "key.translate", hint: "⇧W" },
     { id: "key.rotate", label: "key.rotate", hint: "⇧E" },
     { id: "key.scale", label: "key.scale", hint: "⇧R" },
+    act("key.camera", "key.camera"),
     SEP,
     { id: "key.auto", label: "key.auto", kind: "check" },
     act("key.delete", "key.delete"),

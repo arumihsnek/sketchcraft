@@ -131,6 +131,8 @@ export interface MenuCtx {
     available: boolean;
     autoKey: boolean;
     key: (kind: "all" | "translate" | "rotate" | "scale") => void;
+    /** key the camera where the view is */
+    keyCamera: () => void;
     toggleAuto: () => void;
     deleteKeys: () => void;
     copyKeys: () => void;
@@ -319,6 +321,7 @@ export function buildMenuActions(c: MenuCtx): Record<string, MenuAction> {
   const picked = sel.groups + sel.instances > 0;
   const k = c.anim;
   for (const [id, kind] of [["key.set", "all"], ["key.translate", "translate"], ["key.rotate", "rotate"], ["key.scale", "scale"]] as const) add(id, () => k.key(kind), picked);
+  add("key.camera", k.keyCamera);
   add("key.auto", k.toggleAuto, true, k.autoKey);
   add("key.delete", k.deleteKeys, picked);
   add("key.copy", k.copyKeys, picked);

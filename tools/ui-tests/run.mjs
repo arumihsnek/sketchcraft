@@ -85,6 +85,7 @@ const SUITES = [
   ['strip-steady', 'tools/ui-tests/strip-steady.mjs', 120],
   ['copy-along-path', 'tools/ui-tests/copy-along-path.mjs', 300],
   ['animation', 'tools/ui-tests/animation.mjs', 300],
+  ['camera-keys', 'tools/ui-tests/camera-keys.mjs', 300],
   ['render-video', 'tools/ui-tests/render-video.mjs', 420],
   ['channel-box', 'tools/ui-tests/channel-box.mjs', 300],
   ['zoom-and-tags', 'tools/ui-tests/zoom-and-tags.mjs', 300],
@@ -168,7 +169,7 @@ const env = {
   XDG_CACHE_HOME: path.join(scratch, 'cache'),
   SKETCHCRAFT_DOC: path.join(scratch, 'live.sketchcraft'),
   // the downloads' plugin.json "requires" the coming release (Play mode's game needs 0.3.18); the source tree's version moves at the release
-  SKETCHCRAFT_APP_VERSION: process.env.SKETCHCRAFT_APP_VERSION ?? '0.3.18',
+  SKETCHCRAFT_APP_VERSION: process.env.SKETCHCRAFT_APP_VERSION ?? '0.3.20',
   // a folder standing in for trysketchcraft.com/warehouse/ (never the network)
   SKETCHCRAFT_WAREHOUSE: process.env.SKETCHCRAFT_WAREHOUSE ?? path.join(ROOT, 'tools/ui-tests/fixtures/warehouse'),
   SKETCHCRAFT_DEV_PORT: devPort,

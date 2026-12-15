@@ -423,7 +423,8 @@ impl Engine {
     /// The model posed at the time `anim_show` was given, while it is on and there are keys.
     pub fn posed_view(&self) -> Option<Model> {
         let t = self.anim_at?;
-        self.model.anim.has_keys().then(|| crate::anim::posed(&self.model, t))
+        // (camera keys alone move nothing in the model)
+        (!self.model.anim.tracks.is_empty()).then(|| crate::anim::posed(&self.model, t))
     }
 
     /// The laid-out view of the model as it is now, when the parts are laid out (see `lay_out_parts`).
