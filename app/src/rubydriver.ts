@@ -12,6 +12,20 @@
 export const plainRuby = (src: string) => src.replace(/[^\x00-\x7f]/g, (c) => `qz${c.charCodeAt(0).toString(16).padStart(4, "0")}zq`);
 export const fullRuby = (js: string) => js.replace(/qz([0-9a-f]{4})zq/g, (_, h: string) => String.fromCharCode(parseInt(h, 16)));
 
+// Starts the compiler. Opal gives a Ruby variable whose name JavaScript keeps for itself (`arguments`, `package`) a
+// "$" after its name, but in a `for` loop it declares the name as it was: the whole file is then refused as JavaScript.
+export const RUBY_COMPILER = `
+Opal.require("corelib/string/unpack");
+Opal.require("opal/compiler");
+(function () {
+  const R = Opal.Opal.Rewriters;
+  const found = R.ForRewriter.LocalVariableAssigns;
+  const find = found.$find;
+  Opal.defs(found, "$find", function (node) {
+    return find.call(this, node).map((name) => (R.JsReservedWords["$valid_name?"](name) ? name : name + "$"));
+  });
+})();`;
+
 export const RUBY_DRIVER = `
 globalThis.__ruby = (() => {
   const G = globalThis;

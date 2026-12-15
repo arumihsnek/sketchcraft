@@ -7,8 +7,9 @@ import SKETCHUP_TOOLS_RB from "./ruby/sketchup_tools.rb?raw";
 import SKETCHUP_MODEL_RB from "./ruby/sketchup_model.rb?raw";
 import { SANDBOX_PREFACE, startWorker } from "./sandbox";
 import { pluginSandboxHolds } from "./cspcheck";
+import { withStandIns } from "./rubylibs";
 import { RUBY_SHIMS } from "./rubyshims";
-import { fullRuby, plainRuby, RUBY_DRIVER } from "./rubydriver";
+import { fullRuby, plainRuby, RUBY_COMPILER, RUBY_DRIVER } from "./rubydriver";
 import { cleanPreview, type PreviewLine } from "./pluginclean";
 import type { Plugin } from "./plugins";
 import { cleanLabel, cleanMenu } from "./pluginclean";
@@ -46,8 +47,7 @@ async function compile(files: Record<string, string>): Promise<{ js?: string; er
 self.onmessage = (e) => {
   const out = [];
   try {
-    Opal.require("corelib/string/unpack");
-    Opal.require("opal/compiler");
+    ${RUBY_COMPILER}
     for (const [name, src] of Object.entries(e.data.files)) {
       try {
         const js = Opal.Opal.Compiler.$new(src, Opal.hash({ file: name, requirable: true })).$compile();
@@ -75,8 +75,8 @@ self.onmessage = (e) => {
 // Old entries are dropped, so the cache can't grow without end or outlive
 // the plugins it was made for.
 const OPAL = "opal-1.7.3";
-// (".2": compiled with plainRuby)
-const CACHE_PREFIX = `sketchcraft.rubyjs.${OPAL}.2.`;
+// (".3": what plainRuby and RUBY_COMPILER do)
+const CACHE_PREFIX = `sketchcraft.rubyjs.${OPAL}.3.`;
 const CACHE_MAX = 40;
 
 async function sha256(s: string): Promise<string> {
@@ -140,7 +140,7 @@ let apiJs: Promise<{ js?: string; error?: string }> | null = null;
 
 /** The plugin's files compiled, once per version of them (keyed by a hash of every file). */
 async function compiledPlugin(p: Plugin): Promise<{ js?: string; error?: string }> {
-  const files = p.files ?? {};
+  const files = withStandIns(p.files ?? {});
   let key = p.id;
   try {
     key += ":" + (await sha256(JSON.stringify(files)));
@@ -241,6 +241,8 @@ export interface RubyRun {
 }
 
 export interface RubyOpts {
+  /** other installed extensions it loads files from (`librariesFor`) */
+  libs?: Plugin[];
   item?: number;
   /** null: that form was cancelled */
   answers?: (string[] | null)[];
@@ -280,13 +282,14 @@ export async function openRuby(p: Plugin, opts: RubyOpts, live = true): Promise<
   const empty: RubyRun = { journal: [], menu: [], out: "", toasts: [], dialogs: [] };
   const failed = (error: string): OpenRuby => ({ first: { ...empty, error }, send: () => Promise.resolve({ ...empty, error }), stop: () => {} });
   apiJs ??= cachedCompile({ sketchup_api: SKETCHUP_RB, sketchup_tools: SKETCHUP_TOOLS_RB, sketchup_model: SKETCHUP_MODEL_RB });
-  const [rt, api, mine, safe] = await Promise.all([opal(), apiJs, compiledPlugin(p), pluginSandboxHolds()]);
+  const [rt, api, mine, safe, ...libs] = await Promise.all([opal(), apiJs, compiledPlugin(p), pluginSandboxHolds(), ...(opts.libs ?? []).map(compiledPlugin)]);
   if (api.error) return failed(`SketchCraft's Ruby layer: ${api.error}`);
-  if (mine.error) return failed(mine.error);
+  const bad = [mine, ...libs].find((x) => x.error);
+  if (bad) return failed(bad.error!);
   if (!safe.ok) return failed(`plugins are off: ${safe.why}`);
   const entries = (p.entry ?? []).map((e) => e.replace(/\.rb$/i, ""));
   // Kernel#require finds the plugin's own files by name; a few SketchUp library names are already loaded
-  const { worker: w, stop } = startWorker([`${SANDBOX_PREFACE}\n${rt}\n;\n${api.js}\n;\n${mine.js}\n;\n${RUBY_SHIMS}\n;\n${RUBY_DRIVER}\nself.onmessage = (e) => postMessage(globalThis.__ruby(e.data));`]);
+  const { worker: w, stop } = startWorker([`${SANDBOX_PREFACE}\n${rt}\n;\n${api.js}\n;\n${libs.map((l) => l.js).join("\n;\n")}\n;\n${mine.js}\n;\n${RUBY_SHIMS}\n;\n${RUBY_DRIVER}\nself.onmessage = (e) => postMessage(globalThis.__ruby(e.data));`]);
   // one message, one answer, in turn
   const ask = (msg: unknown, limitMs: number) =>
     new Promise<RubyRun>((resolve) => {

@@ -4,8 +4,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import vm, { type Context } from "node:vm";
+import { withStandIns } from "../../src/rubylibs";
 import { RUBY_SHIMS } from "../../src/rubyshims";
-import { fullRuby, plainRuby, RUBY_DRIVER } from "../../src/rubydriver";
+import { fullRuby, plainRuby, RUBY_COMPILER, RUBY_DRIVER } from "../../src/rubydriver";
 
 const root = path.resolve(__dirname, "../..");
 const read = (p: string) => fs.readFileSync(path.join(root, p), "utf8");
@@ -16,7 +17,7 @@ function compiler(): Context {
   const ctx = vm.createContext({ console });
   vm.runInContext(read("public/ruby/opal.js"), ctx);
   vm.runInContext(read("public/ruby/opal-compiler.js"), ctx);
-  vm.runInContext(`Opal.require("corelib/string/unpack"); Opal.require("opal/compiler");`, ctx);
+  vm.runInContext(RUBY_COMPILER, ctx);
   compilerCtx = ctx;
   return ctx;
 }
@@ -78,9 +79,10 @@ export function openRuby(o: RunOpts, live = true): { first: Ran; send: (msg: unk
     compile("sketchup_api", read("src/ruby/sketchup.rb")),
     compile("sketchup_tools", read("src/ruby/sketchup_tools.rb")),
     compile("sketchup_model", read("src/ruby/sketchup_model.rb")),
-    ...Object.entries(o.files).map(([n, s]) => compile(n.replace(/\.rb$/i, ""), s)),
+    ...Object.entries(withStandIns(o.files)).map(([n, s]) => compile(n.replace(/\.rb$/i, ""), s)),
   ];
-  for (const js of mods) vm.runInContext(js, ctx);
+  // strict, as in the app's sandbox
+  for (const js of mods) vm.runInContext(`"use strict";\n${js}`, ctx);
   vm.runInContext(RUBY_SHIMS, ctx);
   vm.runInContext(RUBY_DRIVER, ctx);
   vm.runInContext(`globalThis.__debug = ${!!process.env.RUBY_DEBUG}`, ctx);
