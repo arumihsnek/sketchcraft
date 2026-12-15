@@ -531,7 +531,7 @@ pub(crate) fn flat_view(m: &Model, v: &ViewportSpec, pens: &Pens) -> Result<Page
 fn raster(cv: &mut Cv, m: &Model, v: &ViewportSpec, pens: &Pens, sec: Option<(DVec3, DVec3)>, bounds: Option<(DVec3, DVec3)>, elev_dir: Option<DVec3>) {
     // drawings carry their own notes; the model's plan labels don't belong on elevations
     let mut o = RenderOpts { paper: true, grid: false, blueprint: pens.blueprint, annotations: !v.callouts, ..Default::default() };
-    let px_per_mm = (6.0f64).min(4000.0 / v.w.max(v.h));
+    let px_per_mm = v.px_per_mm.unwrap_or(6.0).min(4000.0 / v.w.max(v.h));
     o.width = (v.w * px_per_mm) as u32;
     o.height = (v.h * px_per_mm) as u32;
     if let (Some((origin, look)), Some((lo, hi))) = (sec, bounds) {

@@ -34,6 +34,7 @@ const SUITES = [
   ['cut-priority', 'tools/ui-tests/cut-priority.mjs', 300],
   ['layout-workspace', 'tools/ui-tests/layout-workspace.mjs', 300],
   ['sheet-editor', 'tools/ui-tests/sheet-editor.mjs', 420],
+  ['viewport-look', 'tools/ui-tests/viewport-look.mjs', 240],
   ['sheet-tables', 'tools/ui-tests/sheet-tables.mjs', 300],
   ['subdivide', 'tools/ui-tests/subdivide.mjs', 300],
   ['wall-pull', 'tools/ui-tests/wall-pull.mjs', 300],

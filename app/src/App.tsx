@@ -1968,7 +1968,7 @@ function ModelingApp() {
   );
   const oldInspector = (
     <>
-        {inLayout && scene && <LayoutInspector page={L.page} viewport={L.viewport} item={L.item} scene={scene} run={run} setViewport={L.setViewport} setItem={L.setItem} />}
+        {inLayout && scene && <LayoutInspector page={L.page} viewport={L.viewport} item={L.item} scene={scene} run={run} setViewport={L.setViewport} setItem={L.setItem} goInside={(id) => L.goInside.current?.(id)} />}
         {!inLayout && (
         <>
         {scene && selCount === 0 && dimPicked && <DimensionInfo scene={scene} run={run} />}
