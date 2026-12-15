@@ -6047,6 +6047,14 @@ export default function Viewport(props: Props) {
           rememberView();
         }}
       />
+      {/* over the model, not in the top bar: there it had no room in longer languages, and ended up under the workspace tabs */}
+      {!props.paused && (props.scene?.editing != null || props.scene?.activeGroup != null) && (
+        <div className="editing-bar">
+          <button className="editing-pill" onClick={() => void props.run({ cmd: "close" })}>
+            {tl(props.scene.editing != null ? "app.editingComponent" : "app.editingGroup")}
+          </button>
+        </div>
+      )}
       {coach && coach.step && !cageUi && props.styles.help !== false && (
         <div className="coach" aria-live="polite">
           <div className="coach-head">

@@ -88,6 +88,7 @@ import { panelTabs, readSideTab, shownTab, SIDE_TAB_KEY, stepTab, type SideTab }
 import { labsAi } from "./labs";
 import { useLook } from "./uselook";
 import { CommandPalette, type Command } from "./palette";
+import { useHeaderFit } from "./headerfit";
 import { TOOL_INFO, WORKSPACES, oneSidebar } from "./workspace";
 import { RAIL_ICONS, WebRail } from "./webrail";
 import { usesSystemMenuBar, useInWindowMenus } from "./menubarpref";
@@ -457,6 +458,7 @@ function ModelingApp() {
     handKey.current = Date.now();
     setTyped(editTyped(e.currentTarget.value, tok));
   };
+  const topbar = useRef<HTMLElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   /** ⌘C / ⌘X: what to paste, and whether it was cut */
   const clip = useRef<{ ids: number[]; cut: boolean } | null>(null);
@@ -1646,6 +1648,7 @@ function ModelingApp() {
   // Desktop on a Mac: the menus go to the system menu bar
   const inWindowMenus = useInWindowMenus();
   const nativeMenus = usesSystemMenuBar(hasNativeMenus(), inWindowMenus);
+  useHeaderFit(topbar, `${layout} ${nativeMenus} ${tr("menu.file")}`);
   useNativeMenus(nativeMenus, menusFor(wsId), menuActions, pluginEntries, tr);
 
   const learnCtx = useLearnCtx(scene, wsId, section, !!styles.byTag, { theme: skin.id, layout, pluginRuns, figure });
@@ -2190,7 +2193,7 @@ function ModelingApp() {
           <input ref={fileRef} type="file" accept=".obj,.skp,.fbx,.dxf" hidden onChange={(e) => e.target.files?.[0] && importFile(e.target.files[0])} />
         </header>
       ) : (
-        <header className="topbar" data-tauri-drag-region>
+        <header className="topbar" ref={topbar} data-tauri-drag-region>
           <div className="brand" data-tauri-drag-region>
             <Logo />
             <span className="brand-name">SketchCraft</span>
@@ -2206,11 +2209,6 @@ function ModelingApp() {
             <span className="live" title={tr("app.liveTip")}>
               <i /> {tr("app.live")}
             </span>
-            {(scene?.editing != null || scene?.activeGroup != null) && (
-              <button className="editing-pill" onClick={() => run({ cmd: "close" })}>
-                {tr(scene?.editing != null ? "app.editingComponent" : "app.editingGroup")}
-              </button>
-            )}
           </div>
           <div className="ws-switch" role="tablist" aria-label={tr("app.workspace")}>
             {shownWorkspaces.map((w) => (
@@ -2337,11 +2335,6 @@ function ModelingApp() {
               </div>
             )}
             <div className="su-end">
-              {(scene?.editing != null || scene?.activeGroup != null) && (
-                <button className="editing-pill" onClick={() => run({ cmd: "close" })}>
-                  {tr(scene?.editing != null ? "app.editingComponent" : "app.editingGroup")}
-                </button>
-              )}
               <select className="su-ws" value={wsId} onChange={(e) => switchWs(e.target.value as typeof wsId)} aria-label={tr("app.workspace")} title={tr("app.workspace")}>
                 {shownWorkspaces.map((w) => (
                   <option key={w.id} value={w.id}>
