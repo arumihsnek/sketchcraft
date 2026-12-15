@@ -1,5 +1,7 @@
 # Writing a SketchCraft plugin
 
+New to this? [Write a plugin in 10 minutes, and publish it](PUBLISH-A-PLUGIN.md) starts from a template.
+
 (Have a SketchUp Ruby extension instead? Many run as they are: see
 [SketchUp Ruby scripts](dev/sketchup-ruby.md).)
 
