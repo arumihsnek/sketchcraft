@@ -26,7 +26,19 @@ const env = { ...process.env, RUSTC: which('rustc'), RUSTFLAGS: '-C target-cpu=m
 delete env.CARGO_ENCODED_RUSTFLAGS;
 const profile = ['lto="fat"', 'codegen-units=1', 'panic="abort"'].flatMap((x) => ['--config', `profile.release.${x}`]);
 execFileSync(which('cargo'), ['build', '--locked', '--release', '-p', 'sketchcraft-viewmath', '--lib', '--target', TRIPLE, '--target-dir', target, ...profile], { cwd: ROOT, env, stdio: 'inherit' });
-const bytes = fs.readFileSync(path.join(target, TRIPLE, 'release/viewmath.wasm'));
+
+const bin = path.join(ROOT, 'tools/viewmath/node_modules/binaryen/bin');
+if (!fs.existsSync(bin)) {
+  console.error('viewmath: binaryen is not installed. Run: npm ci --ignore-scripts --prefix tools/viewmath');
+  process.exit(1);
+}
+const binaryen = (tool, ...args) => execFileSync(process.execPath, [path.join(bin, tool), ...args], { stdio: 'inherit' });
+// Rust's own library (sin, cos) comes compiled, with two kinds of newer instructions: rewrite those as older ones. The
+// second run does nothing but refuse a module that has any left.
+const built = path.join(target, 'viewmath.wasm');
+binaryen('wasm-opt', path.join(target, TRIPLE, 'release/viewmath.wasm'), '--enable-bulk-memory', '--enable-nontrapping-float-to-int', '--llvm-memory-copy-fill-lowering', '--llvm-nontrapping-fptoint-lowering', '-o', built);
+binaryen('wasm-opt', built, '--quiet', '--mvp-features', '-o', path.join(target, 'viewmath.checked.wasm'));
+const bytes = fs.readFileSync(built);
 
 const module = new WebAssembly.Module(bytes);
 const names = WebAssembly.Module.exports(module).map((e) => e.name);
@@ -44,13 +56,8 @@ if (WebAssembly.Module.imports(module).length || sections.has(ELEMENTS)) {
   process.exit(1);
 }
 
-const wasm2js = path.join(ROOT, 'tools/viewmath/node_modules/binaryen/bin/wasm2js');
-if (!fs.existsSync(wasm2js)) {
-  console.error('viewmath: wasm2js is not installed. Run: npm ci --ignore-scripts --prefix tools/viewmath');
-  process.exit(1);
-}
 const plainFile = path.join(target, 'viewmath.plain.js');
-execFileSync(process.execPath, [wasm2js, '-O2', path.join(target, TRIPLE, 'release/viewmath.wasm'), '-o', plainFile], { stdio: 'inherit' });
+binaryen('wasm2js', '-O2', built, '-o', plainFile);
 
 const made = `// Made by tools/viewmath/build.mjs from viewmath/ (Rust ${version}). Don't edit it: change the Rust and run that again.\n`;
 const files = {

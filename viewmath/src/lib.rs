@@ -10,8 +10,10 @@ pub mod brush;
 pub mod curve;
 pub mod marquee;
 pub mod opening;
+pub mod paper;
 pub mod smooth;
 pub mod snap;
+pub mod turn;
 pub mod units;
 #[cfg(target_arch = "wasm32")]
 mod wasm;

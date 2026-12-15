@@ -6,7 +6,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { exec, type Reply, type Scene } from "../engine";
 import { PAPER_FONT } from "./draw";
-import { cellAt, cellRect, cutPath, describe, dimLines, distToItem, isDim, isShape, isTable, isText, itemAt, itemPoints, movedItem, nextCell, pasteCommand, polylineOf, tableRect, textBox, titleBlock, type PaperItem, type TableItem, type TextItem } from "./items";
+import { cellAt, cellRect, cutPath, describe, dimLines, distToItem, isDim, isShape, isTable, isText, itemAt, itemPoints, movedItem, nextCell, pasteCommand, polylineOf, tableRect, textBox, type PaperItem, type TableItem, type TextItem } from "./items";
+import { titleBlock } from "../viewmath";
 import { STANDARD_VIEWS, viewArgs, type SheetInfo, type ViewportItem } from "./pages";
 import { handlePoints, HANDLE_CURSORS, mergeGuides, nudge, ortho, pageGuides, rectGuides, rectOf, roundRect, snapMove, snapPoint, snapResize, SNAP_PX, type Guides, type Marker, type P, type Rect, type SnapOpts } from "./snap";
 import { useLocale } from "../locale";

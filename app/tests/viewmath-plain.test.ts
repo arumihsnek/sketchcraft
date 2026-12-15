@@ -3,7 +3,7 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 import { OrthographicCamera } from "three";
 import type { Scene } from "../src/engine";
 import { forgetRecent, guideAt, infer, type InferEnv } from "../src/inference";
-import { brushTexels, lengthLabel, loadViewMath, openingSpot, smoothCage, splinePoints, typedLength, typedLengths, type P3 } from "../src/viewmath";
+import { arcThrough, brushTexels, dimOffsetAt, dimSpans, lengthLabel, loadViewMath, openingSpot, poseAfter, smoothCage, splinePoints, splitTransform, titleBlock, turnBetween, typedLength, typedLengths, type P3 } from "../src/viewmath";
 
 const pts: P3[] = [[0, 0, 0], [4, 3, 0], [8, 0, 1], [9.5, -2.25, 3]];
 const wall: P3[] = [[0, -0.1, 0], [6, -0.1, 0], [6, -0.1, 2.7], [0, -0.1, 2.7]];
@@ -49,6 +49,13 @@ const answers = () => [
   Array.from(smoothCage([[0, 0, 0], [2, 0, 0], [2, 1, 0.3], [0, 1, 1]], [[0, 1, 2, 3]], [[0, 1]], 2)),
   texels(new Float64Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 16, 16, 16, 0, 0]), [[0.3, 0.3, 0.1]]),
   texels(null, [[0.4, 0.6], [1, 1]]),
+  arcThrough([0, 0], [10, -7], [20, 1]),
+  dimSpans([[0, 0], [10, 3], [20, 0]], "baseline", -5.5),
+  dimOffsetAt([[0, 0], [10, 3]], "aligned", [4, 40]),
+  titleBlock(210, 297),
+  turnBetween([10, -20, 300], [1e5, 45, 0]),
+  splitTransform([0, 2, 0, 0, -1, 0, 0.5, 0, 0, 0, 1, 0, 5, 6, 7, 1]),
+  poseAfter({ position: [1, 2, 3], rotation: [10, 20, 30], scale: [1, 2, 1], pivot: [0, 1, 0] }, { cmd: "rotate", center: [4, 4, 4], axis: [1, 1, 0], angle: 33 }),
 ];
 
 describe("the view's maths without WebAssembly", () => {

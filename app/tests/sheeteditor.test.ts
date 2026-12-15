@@ -1,7 +1,8 @@
 // The sheet editor (#9): snapping maths, the tools' state machines, the items' geometry and the pointer-to-paper
 // transform the tools use.
 import { describe, expect, it } from "vitest";
-import { arcThrough, cutPath, dimLines, dimModeFor, dimOffsetAt, distToItem, itemAt, itemPoints, movedItem, paperItems, polylineOf, textBox, titleBlock, roughWidth, type PaperItem, type ShapeItem, type TextItem } from "../src/paper/items";
+import { arcThrough, dimOffsetAt, titleBlock } from "../src/viewmath";
+import { cutPath, dimLines, dimModeFor, distToItem, itemAt, itemPoints, movedItem, paperItems, polylineOf, textBox, roughWidth, type PaperItem, type ShapeItem, type TextItem } from "../src/paper/items";
 import type { SheetInfo } from "../src/paper/pages";
 import { handlePoints, mergeGuides, MIN_SIZE, nudge, ortho, pageGuides, rectGuides, rectOf, snapGrid, snapMove, snapPoint, snapResize, type Guides, type SnapOpts } from "../src/paper/snap";
 import { cursorFor, dimCommand, IDLE, PAPER_TOOL_INFO, PAPER_TOOLS, stepHint, toolForKey, toolStep, type PaperTool, type ToolEvent, type ToolState } from "../src/paper/tools";
