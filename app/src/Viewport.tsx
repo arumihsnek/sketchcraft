@@ -78,6 +78,7 @@ import { stairRailingFields } from "./assemblies";
 import { newWheelMemory, wheelKind } from "./viewport/wheel";
 import { readWheelSeen, WHEEL_SEEN_KEY } from "./viewport/wheelpref";
 import { defaultPrefs, pointerDrag, HINT_KEY, shouldShowHint, touchOnly, wheelGesture } from "./viewport/mouseprefs";
+import { VirtualMods, withVirtualMods } from "./viewport/touchmods";
 import { areaText, dragLabel, fillRects, gridStep, groundCorners, modeLabel, roomLabel, roomMode, roomModeKey, snapRoomPoint, type Rect, type RoomMode, type RoomSnap } from "./viewport/rooms";
 
 /** The most copies one array may make (x / * / /): a typed slip (x2000) must not tie the model up for minutes */
@@ -242,6 +243,7 @@ export default function Viewport(props: Props) {
     /** `modelRevision()` when `last` was done: it is repeated ("x5", a retyped value) only while nothing else ran since */
     lastAt: number;
     lock: Axis | null;
+    virtual: VirtualMods;
     hover: number | null;
     hoverEdge: number | null;
     /** Scale: the handle under the pointer */
@@ -288,7 +290,19 @@ export default function Viewport(props: Props) {
     labels: LabelSpec[];
     liveLabels: LabelSpec[];
     labelEls: Map<string, HTMLDivElement>;
-  }>({ press: null, labels: [], liveLabels: [], labelEls: new Map(), op: null, last: null, lastAt: -1, lock: null, hover: null, hoverEdge: null, hoverGrip: null, hoverGuide: null, wall: null, rooms: [], cutaway: null, snap: null, shiftLock: false, zoomY: null, zoomAt: null, space: false, spaceUsed: false, built: null, drawn: null, fitted: false, fitNext: false, section: null, segs: { circle: 24, polygon: 6, spline: DEFAULT_SPLINE_SEGMENTS, loop: 1, loopT: null }, loopRing: null, rightDown: null, menuAt: -1e9, panAt: -1e9, selOverride: null });
+  }>({ press: null, labels: [], liveLabels: [], labelEls: new Map(), op: null, last: null, lastAt: -1, lock: null, virtual: new VirtualMods(), hover: null, hoverEdge: null, hoverGrip: null, hoverGuide: null, wall: null, rooms: [], cutaway: null, snap: null, shiftLock: false, zoomY: null, zoomAt: null, space: false, spaceUsed: false, built: null, drawn: null, fitted: false, fitNext: false, section: null, segs: { circle: 24, polygon: 6, spline: DEFAULT_SPLINE_SEGMENTS, loop: 1, loopT: null }, loopRing: null, rightDown: null, menuAt: -1e9, panAt: -1e9, selOverride: null });
+
+  const [mods, setMods] = useState({ shift: false, copy: false, copyActive: false, lock: null as Axis | null });
+  const syncMods = () => {
+    const op = st.current.op;
+    const next = { shift: st.current.virtual.shift, copy: st.current.virtual.copy, copyActive: !!op && (op.t === "move" || op.t === "rotate") && !!op.copy, lock: st.current.lock };
+    setMods((prev) => (prev.shift === next.shift && prev.copy === next.copy && prev.copyActive === next.copyActive && prev.lock === next.lock ? prev : next));
+  };
+  const resetMods = () => {
+    st.current.virtual.reset();
+    st.current.lock = null; syncMods();
+    syncMods();
+  };
 
   /** render on demand: decides each animation frame whether the view needs drawing */
   const frameWatch = useRef<FrameWatch | null>(null);
@@ -2523,7 +2537,9 @@ export default function Viewport(props: Props) {
     const was = st.current.op;
     if (was?.t === "tpaint") void was.run.ready.then(() => tpRestore(was.run));
     st.current.op = null;
-    st.current.lock = null;
+    st.current.lock = null; syncMods();
+    st.current.virtual.reset();
+    syncMods();
     clearPreview();
     drawGrips();
     setHint(null);
@@ -3474,7 +3490,7 @@ export default function Viewport(props: Props) {
     if (op?.t !== "line" || p.distanceTo(op.p0) < 1e-6) return;
     const r = await run({ cmd: "line", points: [arr(op.p0), arr(p)] });
     const closed = p.distanceTo(op.start) < 1e-6 || ((r.faces as unknown[]) ?? []).length > 0;
-    st.current.lock = null;
+    st.current.lock = null; syncMods();
     if (!r.ok || closed) {
       st.current.op = null;
       clearPreview();
@@ -3951,7 +3967,7 @@ export default function Viewport(props: Props) {
     const op = st.current.op;
     if (op?.t !== "spline") return;
     st.current.op = null;
-    st.current.lock = null;
+    st.current.lock = null; syncMods();
     clearPreview();
     live.current.onMeasure("", "");
     if (op.pts.length < 2 || (closed && op.pts.length < 3)) return;
@@ -4099,6 +4115,7 @@ export default function Viewport(props: Props) {
     const { pointers } = T;
     const gestureEvents = new WeakSet<Event>();
     let penDown: PointerEvent | null = null;
+    const modEvent = (e: PointerEvent) => withVirtualMods(e, st.current.virtual);
 
     const moveBox = ({ e, L, E, op }: MoveArgs<"box">) => {
       op.x1 = e.clientX;
@@ -4685,6 +4702,7 @@ export default function Viewport(props: Props) {
     };
     const move = (e: PointerEvent) => {
       if (gestureEvents.has(e)) return;
+      e = modEvent(e);
       lastPointer.current = { x: e.clientX, y: e.clientY };
       // Four Views: over a pane you haven't clicked, nothing snaps (it would be worked out through the clicked pane's
       // camera); a drag in progress keeps going (an orbit or a box that strays over the line)
@@ -5041,7 +5059,7 @@ export default function Viewport(props: Props) {
           const sn = infer(E, e, { anchor: op.a, lock: st.current.lock });
           if (sn.p.distanceTo(op.a) > 1e-4) {
             op.b = sn.p;
-            st.current.lock = null; // a lock for drawing the line is not the dimension's plane
+            st.current.lock = null; syncMods(); // a lock for drawing the line is not the dimension's plane
           }
           return;
         }
@@ -5240,7 +5258,7 @@ export default function Viewport(props: Props) {
       const he = sn.kind === "on-edge" ? pickEdge(e) : null;
       const ed = he != null ? sceneNow().edgeList.find((x) => x.id === he) : undefined;
       if (ed) {
-        st.current.lock = null;
+        st.current.lock = null; syncMods();
         st.current.op = { t: "dim", a: V(ed.a), b: V(ed.b), off: new THREE.Vector3(), n: null, cur: sn.p };
         return;
       }
@@ -5266,7 +5284,7 @@ export default function Viewport(props: Props) {
         if (op.pts.length > 2 && sn.p.distanceTo(op.pts[0]) < 1e-6) return void (await commitWall(true));
         if (clicks.current >= 2) return void (await commitWall(false));
         if (sn.p.distanceTo(last) > 1e-4) op.pts.push(sn.p);
-        st.current.lock = null;
+        st.current.lock = null; syncMods();
         return;
       }
       const sn = infer(E, e, {});
@@ -5280,7 +5298,7 @@ export default function Viewport(props: Props) {
         const last = op.pts[op.pts.length - 1];
         const sn = infer(E, e, { anchor: last, lock: st.current.lock });
         if (sn.p.distanceTo(last) > 1e-4) op.pts.push(sn.p);
-        st.current.lock = null;
+        st.current.lock = null; syncMods();
         return;
       }
       const sn = infer(E, e, {});
@@ -5296,7 +5314,7 @@ export default function Viewport(props: Props) {
         const last = op.pts[op.pts.length - 1];
         const sn = infer(E, e, { anchor: last, lock: st.current.lock, plane: { origin: op.pts[0], normal: op.n } });
         if (sn.p.distanceTo(last) > 1e-4) op.pts.push(sn.p);
-        st.current.lock = null;
+        st.current.lock = null; syncMods();
         return;
       }
       const sn = infer(E, e, {});
@@ -5528,6 +5546,11 @@ export default function Viewport(props: Props) {
 
     const down = async (e: PointerEvent) => {
       if (gestureEvents.has(e)) return;
+      if (e.button === 0) {
+        st.current.virtual.begin(true);
+        syncMods();
+      }
+      e = modEvent(e);
       // Fingers and some pens do not deliver hover before a tap. Refresh the tool's
       // inference at the actual contact point, not at a stale mouse/pen position.
       if (refreshOnContact(e)) move(e);
@@ -5697,6 +5720,7 @@ export default function Viewport(props: Props) {
 
     const up = async (e: PointerEvent) => {
       if (gestureEvents.has(e)) return;
+      e = modEvent(e);
       const L = live.current;
       {
         const c = camTool.current;
@@ -5870,12 +5894,18 @@ export default function Viewport(props: Props) {
           st.current.lock = st.current.snap.axis;
           st.current.shiftLock = true;
         } else if (e.type === "keyup" && st.current.shiftLock) {
-          st.current.lock = null;
+          st.current.lock = null; syncMods();
           st.current.shiftLock = false;
         }
+        syncMods();
         return;
       }
       if (typing) return;
+      if (e.type === "keydown" && e.key === "Escape" && !e.repeat) {
+        st.current.virtual.reset();
+        if (!st.current.op) st.current.lock = null; syncMods();
+        syncMods();
+      }
       // walking: arrow keys / WASD held (Shift runs, Option walks through walls)
       if (live.current.tool === "walk" && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "w", "a", "s", "d", "W", "A", "S", "D", "Shift", "Alt"].includes(e.key)) {
         const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
@@ -5956,6 +5986,7 @@ export default function Viewport(props: Props) {
           op.copy = !op.copy;
           live.current.onToast(tl(op.copy ? "vp.copyKeep" : "vp.moveNoCopy"));
           if (op.t === "move") live.current.onMeasure(tl(op.copy ? "menu.copy" : "vp.m.distance"), fmt(op.delta.length()));
+          syncMods();
         }
         return;
       }
@@ -5982,6 +6013,7 @@ export default function Viewport(props: Props) {
         const want = lockKey[e.key];
         st.current.lock = st.current.lock === want ? null : want;
         live.current.onToast(st.current.lock == null ? tl("vp.lockOff") : tl("vp.lockedTo").replace("{axis}", () => String(tl(`vp.axis.${["red", "green", "blue"][st.current.lock!]}`))));
+        syncMods();
       }
     };
 
@@ -6067,6 +6099,10 @@ export default function Viewport(props: Props) {
           if (st.current.rightDown) finishRight(e);
         }
       } else if (e.type === "pointercancel" && st.current.rightDown) finishRight(e); // touchpad fallback
+      window.setTimeout(() => {
+        st.current.virtual.end();
+        syncMods();
+      }, 0);
     };
     // Three listens on document for *any* move/up during a drag. A finger lifting over a panel would
     // make it restart a single-finger gesture with the pen's (missing) touch position. Filter in the
@@ -6104,6 +6140,8 @@ export default function Viewport(props: Props) {
     document.addEventListener("pointerup", outside);
     window.addEventListener("keydown", key);
     window.addEventListener("keyup", key);
+    const onBlur = () => resetMods();
+    window.addEventListener("blur", onBlur);
     return () => {
       el.removeEventListener("pointerdown", pointerDown, true);
       el.removeEventListener("pointermove", pointerMove, true);
@@ -6120,10 +6158,34 @@ export default function Viewport(props: Props) {
       document.removeEventListener("pointerup", outside);
       window.removeEventListener("keydown", key);
       window.removeEventListener("keyup", key);
+      window.removeEventListener("blur", onBlur);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const toggleShift = () => {
+    st.current.virtual.toggleShift();
+    syncMods();
+  };
+  const toggleCopy = () => {
+    const v = st.current.virtual;
+    const op = st.current.op;
+    if ((op?.t === "move" && !op.vertex) || op?.t === "rotate") {
+      op.copy = !op.copy;
+      live.current.onToast(tl(op.copy ? "vp.copyKeep" : "vp.moveNoCopy"));
+      if (op.t === "move") live.current.onMeasure(tl(op.copy ? "menu.copy" : "vp.m.distance"), fmt(op.delta.length()));
+    } else v.toggleCopy();
+    syncMods();
+  };
+  const toggleAxis = (axis: Axis) => {
+    const anchored = ["line", "move", "rotate", "tape", "wall", "spline", "dimension", "protractor"].includes(live.current.tool);
+    if (!st.current.op && !anchored) return;
+    const want = st.current.lock === axis ? null : axis;
+    st.current.lock = want;
+    live.current.onToast(want == null ? tl("vp.lockOff") : tl("vp.lockedTo").replace("{axis}", () => String(tl(`vp.axis.${["red", "green", "blue"][want]}`))));
+    syncMods();
+  };
+  const copyOn = mods.copy || mods.copyActive;
   const cursor = tool === "orbit" ? "grab" : tool === "select" ? "default" : "crosshair";
   return (
     <div className="viewport" ref={host} style={{ cursor }}>
@@ -6196,6 +6258,24 @@ export default function Viewport(props: Props) {
           style={{ left: Math.min(box.x0, box.x1) + paneOffset().x, top: Math.min(box.y0, box.y1) + paneOffset().y, width: Math.abs(box.x1 - box.x0), height: Math.abs(box.y1 - box.y0) }}
         />
       )}
+      <div className="touch-mods" role="toolbar" aria-label={tl("vp.touchMods")}>
+        <button type="button" className={`mod-shift${mods.shift ? " on" : ""}`} aria-pressed={mods.shift} aria-label={tl("vp.modShift")} title={tl("vp.modShift")} onClick={toggleShift}>
+          ⇧
+        </button>
+        <button type="button" className={`mod-copy${copyOn ? " on" : ""}`} aria-pressed={copyOn} aria-label={tl("vp.modCopy")} title={tl("vp.modCopy")} onClick={toggleCopy}>
+          {tl("menu.copy")}
+        </button>
+        <span className="touch-mods-sep" aria-hidden="true" />
+        {([0, 1, 2] as Axis[]).map((axis) => {
+          const name = ["red", "green", "blue"][axis];
+          const title = tl("vp.lockedTo").replace("{axis}", () => String(tl(`vp.axis.${name}`)));
+          return (
+            <button key={name} type="button" className={`axis-${name}${mods.lock === axis ? " on" : ""}`} aria-pressed={mods.lock === axis} aria-label={title} title={title} onClick={() => toggleAxis(axis)}>
+              {["R", "G", "B"][axis]}
+            </button>
+          );
+        })}
+      </div>
       {placeAsset && tool === "place" && <div className="mode-pill">{tl("vp.placing").replace("{name}", () => String(fixtureOf(placeAsset) ? translate(language, `fixture.${placeAsset}`) : TEXTURING_SET.some((m) => m.key === placeAsset) ? translate(language, `texset.${placeAsset}`) : placeAsset.startsWith("file:") ? fileLabel(placeAsset.slice(5)) : placeAsset.replace("_", " ")))}</div>}
     </div>
   );

@@ -19,12 +19,16 @@ changes that boundary, the snap rules in `viewmath` or the model.
 - The Value box remains the single parser. On touch, tapping its input opens the platform keyboard; its
   visible Enter and Cancel buttons call the existing submit and cancel paths, as Escape and form submit do on
   a computer. No second numeric grammar or custom keypad.
+- On a touch-capable screen a small modifier toolbar exposes one-shot Shift and Copy plus red, green and
+  blue axis locks through `viewport/touchmods.ts`. A one-shot applies only to the next primary contact;
+  Escape, cancelling, changing tool or losing focus clears it and any axis lock. Keyboard shortcuts keep
+  working while the toolbar is present.
 - No pressure, tilt, eraser tool or palm detection. A palm arriving first can still start a tool. A driver
   that sends only mouse events can't be distinguished from a mouse.
 
 ## Checking a device
 
-Run `node tools/ui-tests/run.mjs pen-input touch-value gestures-and-escape right-click` as in [CONTRIBUTING](../../CONTRIBUTING.md).
+Run `node tools/ui-tests/run.mjs pen-input touch-value touch-tools gestures-and-escape right-click` as in [CONTRIBUTING](../../CONTRIBUTING.md).
 The pen suite uses Chromium's DevTools Protocol, not a digitizer. It injects `pointercancel` separately and
 asks the browser to release real capture. On hardware, use a throwaway document and check:
 
@@ -38,12 +42,12 @@ asks the browser to release real capture. On hardware, use a throwaway document 
    corner is still there and can be finished after turning the option off.
 6. Tap the Value box, check the platform keyboard opens, enter `2m,1m` and tap Enter; check Cancel drops a
    pending shape. Try a copy count like `x3` after a Move copy.
+7. On a touch screen, use the modifier toolbar for Shift multi-select, Copy then Move, and an axis lock
+   while drawing. Check each clears after use, Escape, tool change and losing window focus.
 
 ## Possible follow-ups, one change at a time
 
 1. **Palm rejection:** measure contact order and hover on real devices first. Compare against navigation-only
    mode; test intentional finger input immediately after pen use. Don't assume a contact-size threshold.
-2. **Virtual modifiers:** try a visible, one-shot Shift or copy modifier and axis locks. Clear on use, cancel,
-   tool change and focus loss; verify keyboard shortcuts still work.
-3. **Radial menu:** only after testing button conflicts, offer a small optional set of existing commands.
+2. **Radial menu:** only after testing button conflicts, offer a small optional set of existing commands.
    Keep right click and camera drag available; dismissing the menu must never issue a tool click.

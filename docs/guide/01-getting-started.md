@@ -106,6 +106,10 @@ in **Mouse & trackpad…** to reserve fingers for the camera: one finger orbits,
 corner stays put while you look around. Tap the Value box to type a measurement with the on-screen keyboard;
 tap **Enter** to apply it or **Cancel** to drop it.
 
+On a touch-capable screen, a small toolbar above the bottom edge gives one-shot **Shift** and **Copy**
+buttons and red, green and blue axis locks. A one-shot applies to the next action; **Escape**, changing tools
+or leaving the window clears them.
+
 **A 3D mouse (3Dconnexion SpaceMouse)** orbits, pans and zooms too, in the desktop app on macOS, Windows and Linux.
 Push or lift the cap to pan, push it away or pull it back to zoom, tilt it forward and back to orbit up and down, and
 twist it to turn the model around. The left button fits everything in view; the right button goes to the iso view.
