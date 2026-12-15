@@ -23,6 +23,12 @@ pub struct Scan {
 /// The most triangles a scan may have.
 pub const MAX_TRIS: usize = 2_000_000;
 
+/// The most places (along one direction) where the lines `inside` looks along may meet the surface, and the most
+/// line-and-triangle pairs it may try. A real scan has small triangles and needs a small part of this; many large
+/// surfaces inside one another would fill the memory.
+const MAX_HITS: usize = 8_000_000;
+const MAX_TRIED: usize = 200_000_000;
+
 impl Scan {
     fn tri(&self, i: usize) -> [DVec3; 3] {
         self.tris[i].map(|k| self.points[k as usize])
@@ -273,7 +279,7 @@ pub fn fit(s: &Scan, finest: f64, color: Option<String>) -> Result<Fit> {
         bail!("this scan is flat: there is no solid in it");
     }
 
-    let full = inside(s, &cuts);
+    let full = inside(s, &cuts)?;
     let cells: Vec<[usize; 3]> = (0..n[0]).flat_map(|x| (0..n[1]).flat_map(move |y| (0..n[2]).map(move |z| [x, y, z]))).collect();
     let is_full = |c: [isize; 3]| -> bool { (0..3).all(|a| c[a] >= 0 && (c[a] as usize) < n[a]) && full[(c[0] as usize * n[1] + c[1] as usize) * n[2] + c[2] as usize] };
 
@@ -325,7 +331,7 @@ pub fn fit(s: &Scan, finest: f64, color: Option<String>) -> Result<Fit> {
 /// From 27 places in a cell, look along all six directions and count the surface that is passed through: out of it once
 /// more than into it means the place is inside. A hole (the bottom that no photo sees) spoils one direction's answer, so
 /// the six vote.
-fn inside(s: &Scan, cuts: &[Vec<f64>; 3]) -> Vec<bool> {
+fn inside(s: &Scan, cuts: &[Vec<f64>; 3]) -> Result<Vec<bool>> {
     // not quite in the middle, so that a line seldom runs along the triangles' own edges
     const PLACES: [f64; 3] = [0.213, 0.497, 0.789];
     let at: [Vec<f64>; 3] = [0, 1, 2].map(|a| cuts[a].windows(2).flat_map(|w| PLACES.map(|f| w[0] + (w[1] - w[0]) * f)).collect());
@@ -336,6 +342,7 @@ fn inside(s: &Scan, cuts: &[Vec<f64>; 3]) -> Vec<bool> {
         let (u, v) = ((a + 1) % 3, (a + 2) % 3);
         // where each line along this direction goes through the surface, and which way
         let mut hits: Vec<Vec<(f64, i32)>> = vec![Vec::new(); m[u] * m[v]];
+        let (mut tried, mut found) = (0usize, 0usize);
         for i in 0..s.tris.len() {
             let t = s.tri(i);
             let p = t.map(|p| DVec2::new(p[u], p[v]));
@@ -345,11 +352,18 @@ fn inside(s: &Scan, cuts: &[Vec<f64>; 3]) -> Vec<bool> {
             }
             let (lo, hi) = (p[0].min(p[1]).min(p[2]), p[0].max(p[1]).max(p[2]));
             let way = if twice * out > 0.0 { 1 } else { -1 };
-            for iu in at[u].partition_point(|x| *x < lo.x)..at[u].partition_point(|x| *x <= hi.x) {
-                for iv in at[v].partition_point(|x| *x < lo.y)..at[v].partition_point(|x| *x <= hi.y) {
+            let us = at[u].partition_point(|x| *x < lo.x)..at[u].partition_point(|x| *x <= hi.x);
+            let vs = at[v].partition_point(|x| *x < lo.y)..at[v].partition_point(|x| *x <= hi.y);
+            tried += us.len() * vs.len();
+            if tried > MAX_TRIED || found > MAX_HITS {
+                return None;
+            }
+            for iu in us {
+                for iv in vs.clone() {
                     let q = DVec2::new(at[u][iu], at[v][iv]);
                     let w = [0, 1, 2].map(|k| (p[(k + 1) % 3] - q).perp_dot(p[(k + 2) % 3] - q) / twice);
                     if w.iter().all(|w| *w >= 0.0) {
+                        found += 1;
                         hits[iu * m[v] + iv].push((t[0][a] * w[0] + t[1][a] * w[1] + t[2][a] * w[2], way));
                     }
                 }
@@ -359,18 +373,29 @@ fn inside(s: &Scan, cuts: &[Vec<f64>; 3]) -> Vec<bool> {
         let mut votes = vec![0u8; m[0] * m[1] * m[2]];
         for iu in 0..m[u] {
             for iv in 0..m[v] {
-                let h = &hits[iu * m[v] + iv];
+                // the places come in order, so one walk along the line's hits does for all of them
+                let h = &mut hits[iu * m[v] + iv];
+                h.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+                let mut ahead: i32 = h.iter().map(|(_, w)| w).sum();
+                let mut behind = 0;
+                let mut k = 0;
                 for (ia, x) in at[a].iter().enumerate() {
-                    let ahead: i32 = h.iter().filter(|(t, _)| t > x).map(|(_, w)| w).sum();
-                    let behind: i32 = h.iter().filter(|(t, _)| t <= x).map(|(_, w)| -w).sum();
+                    while k < h.len() && h[k].0 <= *x {
+                        ahead -= h[k].1;
+                        behind -= h[k].1;
+                        k += 1;
+                    }
                     let mut c = [0; 3];
                     (c[a], c[u], c[v]) = (ia, iu, iv);
                     votes[(c[0] * m[1] + c[1]) * m[2] + c[2]] = (ahead > 0) as u8 + (behind > 0) as u8;
                 }
             }
         }
-        votes
+        Some(votes)
     });
+    let Some(axes) = axes.into_iter().collect::<Option<Vec<_>>>() else {
+        bail!("this scan has too many large surfaces inside one another to find its solid; clean it up, or export it with less detail");
+    };
     let n = m.map(|m| m / 3);
     let mut full = Vec::with_capacity(n.iter().product());
     for x in 0..n[0] {
@@ -385,7 +410,7 @@ fn inside(s: &Scan, cuts: &[Vec<f64>; 3]) -> Vec<bool> {
             }
         }
     }
-    full
+    Ok(full)
 }
 
 #[cfg(test)]
@@ -469,6 +494,22 @@ mod tests {
         let covers = fit(&s, 0.02, None).map_or(0.0, |f| f.covers);
         assert!(covers < 0.8, "{covers}");
         assert!(fit(&Scan::default(), 0.02, None).is_err());
+    }
+
+    #[test]
+    fn shells_inside_shells_are_refused_before_they_fill_the_memory() {
+        let mut s = Scan::default();
+        for k in 0..12_000 {
+            let r = 1.0 - (k % 40) as f64 * 0.02;
+            let first = s.points.len() as u32;
+            s.points.extend((0..8).map(|c| DVec3::new([-r, r][c & 1], [-r, r][c >> 1 & 1], [-r, r][c >> 2])));
+            for q in [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]] {
+                let q = q.map(|i: u32| first + i);
+                s.tris.extend([[q[0], q[1], q[2]], [q[0], q[2], q[3]]]);
+            }
+        }
+        let e = fit(&s, 0.005, None).err().unwrap().to_string();
+        assert!(e.contains("inside one another"), "{e}");
     }
 
     #[test]

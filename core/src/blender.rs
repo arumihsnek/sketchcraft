@@ -309,7 +309,10 @@ pub fn start(s: Setup) -> Result<Job> {
     // an HDRI lights the world (and shows behind the model); the .hdr file goes beside the model for Blender to read
     if let Some(h) = &s.model.hdri {
         let file = dir.join("environment.hdr");
-        std::fs::write(&file, crate::hdri::decode_data(&h.data)?)?;
+        // Blender goes by what a file holds, not its name: hand it nothing that isn't an HDRI
+        let bytes = crate::hdri::decode_data(&h.data)?;
+        crate::hdri::parse(&bytes).context("the HDRI in this model can't be used (choose another, or remove it)")?;
+        std::fs::write(&file, bytes)?;
         cfg["hdri"] = serde_json::json!({"path": file, "rotation": h.rotation, "strength": h.strength});
     }
     if let (Some(o), Some(extra)) = (cfg.as_object_mut(), s.extra.as_object()) {

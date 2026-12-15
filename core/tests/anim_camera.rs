@@ -198,3 +198,12 @@ fn blenders_video_moves_between_the_same_views() {
     let f = film(&mut e, "bl", json!({"cmd": "render_blender", "fps": 2, "samples": 4, "width": 200, "height": 150}), "blender_status").unwrap();
     assert!(differ(&f[0], &f[1]) > 1500 && differ(&f[1], &f[2]) > 1500);
 }
+
+/// An older build opens a file with camera keys read-only instead of dropping them on save; without any, nothing is asked of it.
+#[test]
+fn a_file_with_camera_keys_says_so() {
+    let (mut e, _) = flight();
+    assert!(sketchcraft::format::to_string(&e.model).unwrap().contains("\"needs\":[\"anim_camera\"]"));
+    ok(&mut e, json!({"cmd": "anim_clear", "camera": true}));
+    assert!(!sketchcraft::format::to_string(&e.model).unwrap().contains("\"needs\""));
+}

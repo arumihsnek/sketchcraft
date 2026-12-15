@@ -174,7 +174,7 @@ pub fn read(path: &Path) -> Result<Scan> {
     if len > MAX_FILE {
         bail!("{} is {} MB; SketchCraft reads scans up to {} MB", path.display(), len >> 20, MAX_FILE >> 20);
     }
-    let text = String::from_utf8_lossy(&std::fs::read(path)?).into_owned();
+    let text = String::from_utf8(std::fs::read(path)?).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned());
     let dir = path.parent().unwrap_or(Path::new("."));
     // a bare file name beside the .obj, never a path out of its folder
     let beside = |name: &str| -> Option<PathBuf> {
@@ -184,6 +184,8 @@ pub fn read(path: &Path) -> Result<Scan> {
     let mut s = Scan::default();
     let mut uv: Vec<DVec2> = Vec::new();
     let mut named: std::collections::HashMap<String, u32> = Default::default();
+    // each picture is read once, however many materials name it
+    let mut read_already: std::collections::HashMap<PathBuf, Option<u32>> = Default::default();
     let mut now = u32::MAX;
     let mut textured = false;
     for (k, line) in text.lines().enumerate() {
@@ -199,10 +201,12 @@ pub fn read(path: &Path) -> Result<Scan> {
                     bail!("line {} of the scan has a corner that is not a place", k + 1);
                 }
                 s.points.push(p);
+                few_enough(s.points.len())?;
             }
             Some("vt") => {
                 let mut c = it.map(|x| x.parse::<f64>().unwrap_or(0.0));
                 uv.push(DVec2::new(c.next().unwrap_or(0.0), c.next().unwrap_or(0.0)));
+                few_enough(uv.len())?;
             }
             Some("mtllib") => {
                 let file = it.collect::<Vec<_>>().join(" ");
@@ -213,9 +217,17 @@ pub fn read(path: &Path) -> Result<Scan> {
                         match w.next() {
                             Some("newmtl") => material = w.collect::<Vec<_>>().join(" "),
                             Some("map_Kd") => {
-                                let Some(img) = w.next_back().and_then(beside).and_then(|p| picture(&p)) else { continue };
-                                named.insert(material.clone(), s.pictures.len() as u32);
-                                s.pictures.push(img);
+                                let Some(file) = w.next_back().and_then(beside) else { continue };
+                                if read_already.len() >= MOST_PICTURES && !read_already.contains_key(&file) {
+                                    continue;
+                                }
+                                let at = *read_already.entry(file).or_insert_with_key(|p| {
+                                    s.pictures.push(picture(p)?);
+                                    Some(s.pictures.len() as u32 - 1)
+                                });
+                                if let Some(at) = at {
+                                    named.insert(material.clone(), at);
+                                }
                             }
                             _ => {}
                         }
@@ -256,13 +268,26 @@ pub fn read(path: &Path) -> Result<Scan> {
     Ok(s)
 }
 
+/// The most pictures a scan may bring, and the most pixels on a side each is kept at: they only color its points.
+const MOST_PICTURES: usize = 32;
+const PICTURE_SIDE: u32 = 2048;
+
+/// No more corners (or places in the picture) than the most triangles could use.
+fn few_enough(n: usize) -> Result<()> {
+    if n > crate::scanfit::MAX_TRIS * 3 {
+        bail!("this scan has more than {} corners: export it with less detail", crate::scanfit::MAX_TRIS * 3);
+    }
+    Ok(())
+}
+
 fn picture(p: &Path) -> Option<image::RgbImage> {
     let mut r = image::ImageReader::open(p).ok()?.with_guessed_format().ok()?;
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(16384);
     limits.max_image_height = Some(16384);
     r.limits(limits);
-    Some(r.decode().ok()?.into_rgb8())
+    let img = r.decode().ok()?;
+    Some(if img.width().max(img.height()) > PICTURE_SIDE { img.thumbnail(PICTURE_SIDE, PICTURE_SIDE) } else { img }.into_rgb8())
 }
 
 #[cfg(test)]
@@ -308,6 +333,11 @@ mod tests {
         std::fs::write(d.path().join("in/s.mtl"), "newmtl m\nmap_Kd -s 1 1 t.png\n").unwrap();
         let s = read(&obj).unwrap();
         assert_eq!((s.pictures.len(), s.picture[0]), (1, 0));
+        // named by many materials it is still one picture, and a big one is kept small
+        image::RgbImage::from_pixel(5000, 100, image::Rgb([9, 8, 7])).save(d.path().join("in/t.png")).unwrap();
+        std::fs::write(d.path().join("in/s.mtl"), (0..50).map(|i| format!("newmtl m{i}\nmap_Kd t.png\n")).collect::<String>() + "newmtl m\nmap_Kd t.png\n").unwrap();
+        let s = read(&obj).unwrap();
+        assert_eq!((s.pictures.len(), s.picture[0], s.pictures[0].width()), (1, 0, 2048));
         std::fs::write(&obj, "v 0 0 nan\n").unwrap();
         assert!(read(&obj).is_err());
         std::fs::write(&obj, "v 0 0 0\n").unwrap();

@@ -6,19 +6,30 @@
 //   loadProblems(mainJsText, commands) → ["…"]
 import { spawnSync } from 'node:child_process';
 
-const RUNNER = `
+// `setup` runs inside the context before main.js, so every object main.js can reach was made there: a function of this
+// side would lead back to this side's Function, and with it to process and the network, which --permission leaves open
+// in Node 22. What it needs later it keeps, so main.js can't change it. All of it is strict: a stack trace then gives
+// nobody the functions on the stack.
+const RUNNER = `'use strict';
 const vm = require('node:vm');
 const { main, random } = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
-const say = process.stdout.write.bind(process.stdout);
-const commands = [], tools = [];
 const box = vm.createContext(Object.create(null), { codeGeneration: { strings: false, wasm: false } });
-// the API is made inside the context, so nothing of this side is handed over but two plain functions that take text
-box.__add = (kind, id) => void (kind === 'tool' ? tools : commands).push(String(id).slice(0, 200));
-vm.runInContext("const __a = __add; delete globalThis.__add; globalThis.self = globalThis; globalThis.console = { log() {}, warn() {}, error() {}, info() {} }; globalThis.sketchcraft = Object.freeze({ command(id) { __a('command', '' + id); }, tool(id) { __a('tool', '' + id); } });", box);
+const read = vm.runInContext("(" + function setup() {
+  'use strict';
+  const { stringify } = JSON, { freeze, defineProperty } = Object;
+  const names = { command: [], tool: [] }, count = { command: 0, tool: 0 };
+  // an own property, whatever main.js does to Array.prototype
+  const add = (kind, id) => { if (count[kind] < 2000) defineProperty(names[kind], count[kind]++, { value: ('' + id).slice(0, 200), enumerable: true }); };
+  globalThis.self = globalThis;
+  globalThis.console = { log() {}, warn() {}, error() {}, info() {} };
+  globalThis.sketchcraft = freeze({ command(id) { add('command', id); }, tool(id) { add('tool', id); } });
+  return () => stringify([names.command, names.tool]);
+} + ")()", box);
 let error = null;
 try { vm.runInContext(main, box, { filename: 'main.js', timeout: 3000 }); } catch (e) { try { error = String(e && e.message || e).slice(0, 300); } catch { error = 'it threw something'; } }
-say('\\n' + random + JSON.stringify({ commands, tools, error }));
-process.exit(0);
+let names = '[[],[]]';
+try { names = String(read()); } catch { error ??= 'it broke what it was loaded with'; }
+process.stdout.write('\\n' + random + JSON.stringify({ names, error }), () => process.exit(0));
 `;
 
 export function loadProblems(main, commands) {
@@ -27,7 +38,15 @@ export function loadProblems(main, commands) {
   const r = spawnSync(process.execPath, ['--permission', '--max-old-space-size=256', '--no-warnings', '-e', RUNNER], { input: JSON.stringify({ main, random }), encoding: 'utf8', timeout: 10_000, env: {}, maxBuffer: 1 << 20 });
   const at = (r.stdout ?? '').lastIndexOf(random);
   if (at < 0) return [`main.js didn't load: ${r.error?.code === 'ETIMEDOUT' ? 'it took over 10 seconds' : 'it stopped the program that loads it'}`];
-  const got = JSON.parse(r.stdout.slice(at + random.length));
+  let got;
+  let names;
+  try {
+    got = JSON.parse(r.stdout.slice(at + random.length));
+    names = JSON.parse(got.names);
+  } catch {
+    return ["main.js didn't load: it broke what it was loaded with"];
+  }
   if (got.error) return [`main.js didn't load: ${got.error}`];
-  return commands.filter((c) => !(c.tool ? got.tools : got.commands).includes(c.id)).map((c) => `plugin.json names the ${c.tool ? 'tool' : 'command'} "${c.id}" but main.js doesn't add it (sketchcraft.${c.tool ? 'tool' : 'command'}("${c.id}", …))`);
+  const [added, tools] = [0, 1].map((i) => (Array.isArray(names?.[i]) ? names[i] : []));
+  return commands.filter((c) => !(c.tool ? tools : added).includes(c.id)).map((c) => `plugin.json names the ${c.tool ? 'tool' : 'command'} "${c.id}" but main.js doesn't add it (sketchcraft.${c.tool ? 'tool' : 'command'}("${c.id}", …))`);
 }

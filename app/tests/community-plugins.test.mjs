@@ -49,6 +49,25 @@ describe("loading a stranger's main.js", () => {
     expect(loadProblems("fetch('https://x.example')", go)[0]).toContain("fetch is not defined");
     expect(loadProblems("for(;;);", go)[0]).toContain("didn't load");
   });
+  it("hands main.js nothing that leads out of its context", () => {
+    const escape = (from) => `{ let P = null; try { P = (${from}).constructor.constructor("return process")(); } catch {} if (P) throw new Error("reached " + P.version); } ${MAIN}`;
+    for (const from of [
+      "sketchcraft.command",
+      "globalThis",
+      "typeof __a === 'undefined' ? {} : __a",
+      "typeof __add === 'undefined' ? {} : __add",
+      "(() => { try { (function f() { f(); })(); } catch (e) { return e; } })()",
+      "(() => { try { null.x; } catch (e) { return e; } })()",
+      "(() => { Error.prepareStackTrace = (e, s) => s; const s = new Error().stack; return s.map((c) => c.getThis() || c.getFunction()).find((x) => x && x !== globalThis) ?? {}; })()",
+      "(() => { Error.prepareStackTrace = (e, s) => s; return new Error().stack; })()",
+    ]) expect([from, loadProblems(escape(from), go)]).toEqual([from, []]);
+    // a name that runs code as it is turned into text can't see who asked for it
+    expect(loadProblems(`sketchcraft.command({ toString() { return arguments.callee.caller ? "x" : "go"; } });`, go)[0]).toContain("may not be accessed");
+    // what it does to the language's own objects doesn't change the answer, or stop the checker
+    expect(loadProblems(`JSON.stringify = () => "[["; Array.prototype.push = () => {}; ${MAIN}`, go)).toEqual([]);
+    expect(Array.isArray(loadProblems(`Array.prototype.toJSON = () => 5; ${MAIN}`, go))).toBe(true);
+    expect(loadProblems(`import("node:http").catch((e) => { throw e; }); ${MAIN}`, go)).toEqual([]);
+  });
   it("gives code that gets out of its context no files, no programs and no environment", () => {
     const out = (s) => loadProblems(`const P = __outside(); ${s}`.replace("__outside()", `(() => { try { return sketchcraft.command.constructor("return process")(); } catch { return null; } })()`), go);
     expect(out("if (P) throw new Error('reached ' + P.version); " + MAIN)).toEqual([]);

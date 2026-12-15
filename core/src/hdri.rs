@@ -75,14 +75,20 @@ pub fn dimensions(bytes: &[u8]) -> Result<(usize, usize, usize)> {
 }
 
 /// Read a .hdr file: its pixels as linear colour.
+/// `dimensions`, and they are ones this build takes: nothing is made room for before this has been asked.
+pub fn size(bytes: &[u8]) -> Result<(usize, usize, usize)> {
+    let (w, h, pos) = dimensions(bytes)?;
+    if w == 0 || h == 0 || w > MAX_WIDTH || h > MAX_HEIGHT {
+        bail!("that HDRI is {w} x {h} pixels; {FORMAT_HINT}");
+    }
+    Ok((w, h, pos))
+}
+
 pub fn parse(bytes: &[u8]) -> Result<Hdr> {
     if bytes.len() > MAX_FILE_BYTES {
         bail!("that HDRI file is over {} MB", MAX_FILE_BYTES >> 20);
     }
-    let (w, h, mut pos) = dimensions(bytes)?;
-    if w == 0 || h == 0 || w > MAX_WIDTH || h > MAX_HEIGHT {
-        bail!("that HDRI is {w} x {h} pixels; {FORMAT_HINT}");
-    }
+    let (w, h, mut pos) = size(bytes)?;
     let ratio = w as f32 / (2 * h) as f32;
     if (ratio - 1.0).abs() > ASPECT_SLACK {
         bail!("that HDRI is {w} x {h} pixels; {FORMAT_HINT}");

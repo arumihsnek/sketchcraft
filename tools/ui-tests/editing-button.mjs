@@ -73,7 +73,8 @@ for (const layout of ['classic', 'floating', 'side', 'web', 'desktop']) {
         return last && tabs ? { menus: Math.round(last.right), tabs: Math.round(tabs.getBoundingClientRect().left), shown: getComputedStyle(tabs).visibility === 'visible' } : null;
       });
       if (bar) check(!bar.shown || bar.menus <= bar.tabs, `${tag}: the last menu isn't under the workspace tabs ${JSON.stringify(bar)}`);
-      if (bar && (width === 1920 || lang === 'en')) check(bar.shown, `${tag}: and the tabs are there when they fit`);
+      // at 1280 px whether they fit depends on the system's font (Linux's is wider); at 1920 px they always do
+      if (bar && (width === 1920 || lang === 'en')) check(bar.shown || (width === 1280 && bar.menus > bar.tabs), `${tag}: and the tabs are there when they fit`);
       await pill.click();
       await pill.waitFor({ state: 'detached', timeout: 5000 }).then(() => check(true, `${tag}: a click on it closes the group`), () => check(false, `${tag}: a click on it closes the group`));
       await ctx.close();
