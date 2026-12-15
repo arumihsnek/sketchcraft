@@ -152,6 +152,7 @@ impl Command {
                 | Command::CutPlan { .. }
                 | Command::ExportCutDiagrams { .. }
                 | Command::ExportCutLabels { .. }
+                | Command::ExportCutList { .. }
                 | Command::ExportCnc { .. }
                 | Command::LayOutParts { .. }
                 | Command::RoomInfo { .. }
@@ -1449,7 +1450,7 @@ impl Engine {
                 Command::Section { .. } | Command::SectionPlane { .. } | Command::SectionEdit { .. } |
                 Command::SectionOff { .. }
             ) => self.run_sections(c),
-            c @ (Command::CutStock { .. } | Command::CutPlan { .. } | Command::ExportCutDiagrams { .. } | Command::ExportCutLabels { .. } | Command::ExportCnc { .. } | Command::Dado { .. } | Command::Rabbet { .. } | Command::Tenon { .. }) => self.run_woodworker(c),
+            c @ (Command::CutStock { .. } | Command::CutPlan { .. } | Command::ExportCutDiagrams { .. } | Command::ExportCutLabels { .. } | Command::ExportCutList { .. } | Command::CutPart { .. } | Command::ExportCnc { .. } | Command::Dado { .. } | Command::Rabbet { .. } | Command::Tenon { .. }) => self.run_woodworker(c),
             c @ (
                 Command::Guide { .. } | Command::Dimension { .. } | Command::DimensionEdit { .. } | Command::Text { .. } | Command::Units { .. } |
                 Command::ClearGuides { .. } | Command::ShowView { .. } | Command::SaveView { .. } |

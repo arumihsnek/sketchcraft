@@ -215,6 +215,17 @@ impl EnvMap {
         EnvMap { w, h, px, rotation: rotation_degrees.to_radians(), strength, marginal, conditional }
     }
 
+    /// (width, height, rotation, strength), and the pixels with the brightness table (by row, then by pixel in each row), for
+    /// the graphics card's copy of `eval`, `sample` and `pdf`.
+    #[cfg_attr(any(target_arch = "wasm32", target_os = "android"), allow(dead_code))]
+    pub(crate) fn shape(&self) -> (usize, usize, f32, f32) {
+        (self.w, self.h, self.rotation, self.strength)
+    }
+    #[cfg_attr(any(target_arch = "wasm32", target_os = "android"), allow(dead_code))]
+    pub(crate) fn tables(&self) -> (&[Vec3], Vec<f32>) {
+        (&self.px, [&self.marginal[..], &self.conditional].concat())
+    }
+
     /// The picture's coordinates (u across, 0..1; v down from straight up, 0..1) of a direction.
     fn uv(&self, d: Vec3) -> (f32, f32) {
         let u = 0.5 - (d.y.atan2(d.x) - self.rotation) / std::f32::consts::TAU;

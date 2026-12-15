@@ -1,4 +1,4 @@
-//! Photoreal renderer: a CPU path tracer.
+//! Photoreal renderer: a path tracer, on the graphics card (pt/gpu.rs) or the processor (here).
 //!
 //! - triangles from the model (components included) in a BVH (binned SAH)
 //! - materials: paint (diffuse + a GGX specular coat), metal, thin glass,
@@ -15,6 +15,10 @@ use crate::render::{self, CameraSpec, RenderOpts};
 use glam::{DVec3, Vec3};
 use image::{Rgb, RgbImage};
 use std::collections::HashMap;
+
+/// The same tracer on the graphics card, where there is one.
+#[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+mod gpu;
 
 // ----- materials ------------------------------------------------------------------
 
@@ -436,6 +440,9 @@ struct Scene {
     ground_color: Vec3,
     /// the model's HDRI, when it has one
     env: Option<crate::hdri::EnvMap>,
+    /// the scene in the graphics card's memory, once it was sent (None: it doesn't fit)
+    #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+    on_card: std::sync::OnceLock<Option<gpu::Uploaded>>,
 }
 
 const DEFAULT: [f32; 3] = [0.95, 0.94, 0.91];
@@ -548,6 +555,8 @@ fn build_scene(m: &Model, o: &PtOpts) -> Scene {
             let hdr = crate::hdri::decode_data(&h.data).and_then(|b| crate::hdri::parse(&b));
             hdr.map_err(|e| crate::safety::note_skipped("HDRI", &format!("{e}; the plain sky is used"))).ok().map(|x| crate::hdri::EnvMap::new(x, h.rotation, h.strength))
         }),
+        #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+        on_card: Default::default(),
     }
 }
 
@@ -979,18 +988,46 @@ pub fn progressive(prev: Option<Progress>, key: String, m: &Model, o: &PtOpts, l
     (p, img)
 }
 
-/// Sums of `spp` samples per pixel (color, albedo, normal), on all cores.
-/// `seed` makes each pass's samples different from the last.
-fn pass(scene: &Scene, o: &PtOpts, w: usize, h: usize, seed: u32, spp: u32) -> (Vec<Vec3>, Vec<Vec3>, Vec<Vec3>, Vec<f32>) {
-    let eye = DVec3::from(o.camera.eye).as_vec3();
-    let target = DVec3::from(o.camera.target).as_vec3();
-    let fwd = (target - eye).normalize();
-    let up0 = if fwd.cross(Vec3::Z).length() < 1e-3 { Vec3::Y } else { Vec3::Z };
-    let right = fwd.cross(up0).normalize();
-    let up = right.cross(fwd);
-    let tan = (o.camera.fov.to_radians() as f32 * 0.5).tan();
-    let aspect = w as f32 / h as f32;
+/// Per pixel, summed over its samples: light, albedo, normal, and how many saw the sky.
+type Sums = (Vec<Vec3>, Vec<Vec3>, Vec<Vec3>, Vec<f32>);
 
+/// The camera, ready to send rays from.
+struct View {
+    eye: Vec3,
+    fwd: Vec3,
+    right: Vec3,
+    up: Vec3,
+    /// of half the angle it sees, up and down
+    tan: f32,
+    aspect: f32,
+}
+
+impl View {
+    fn of(o: &PtOpts, w: usize, h: usize) -> View {
+        let eye = DVec3::from(o.camera.eye).as_vec3();
+        let fwd = (DVec3::from(o.camera.target).as_vec3() - eye).normalize();
+        let up0 = if fwd.cross(Vec3::Z).length() < 1e-3 { Vec3::Y } else { Vec3::Z };
+        let right = fwd.cross(up0).normalize();
+        View { eye, fwd, right, up: right.cross(fwd), tan: (o.camera.fov.to_radians() as f32 * 0.5).tan(), aspect: w as f32 / h as f32 }
+    }
+}
+
+/// Sums of `spp` samples per pixel, on the graphics card or else on all cores.
+/// `seed` makes each pass's samples different from the last.
+fn pass(scene: &Scene, o: &PtOpts, w: usize, h: usize, seed: u32, spp: u32) -> Sums {
+    let view = View::of(o, w, h);
+    #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+    if let Some(sums) = gpu::pass(scene, &view, o, w, h, seed, spp) {
+        crate::deadline::poll_now();
+        return sums;
+    }
+    let sums = pass_on_processor(scene, &view, o, w, h, seed, spp);
+    crate::deadline::poll_now();
+    sums
+}
+
+fn pass_on_processor(scene: &Scene, view: &View, o: &PtOpts, w: usize, h: usize, seed: u32, spp: u32) -> Sums {
+    let View { eye, fwd, right, up, tan, aspect } = *view;
     let mut color = vec![Vec3::ZERO; w * h];
     let mut albedo = vec![Vec3::ZERO; w * h];
     let mut normal = vec![Vec3::ZERO; w * h];
@@ -1057,7 +1094,6 @@ fn pass(scene: &Scene, o: &PtOpts, w: usize, h: usize, seed: u32, spp: u32) -> (
             });
         }
     });
-    crate::deadline::poll_now();
     (color, albedo, normal, skyc)
 }
 
