@@ -183,17 +183,6 @@ pub enum CutFill {
     Hatch,
 }
 
-impl CutFill {
-    pub fn name(self) -> &'static str {
-        match self {
-            CutFill::Auto => "auto",
-            CutFill::None => "none",
-            CutFill::Solid => "solid",
-            CutFill::Hatch => "hatch",
-        }
-    }
-}
-
 /// The colour of a tag's solid cut fill when it has none of its own (the drawing's poché on paper).
 pub const CUT_SOLID: &str = "#292b33";
 

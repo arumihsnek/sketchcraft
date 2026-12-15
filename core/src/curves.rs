@@ -3,7 +3,7 @@
 //!  - `spline_points`: a smooth curve THROUGH the points (centripetal Catmull-Rom, so it never loops or cusps on
 //!    unevenly spaced clicks). This is what the Curve tool draws.
 //!  - `bezier_points`: chained cubic Beziers from control points (anchor, handle, handle, anchor, ...).
-//!  - `Model::draw_curve`: lays the sampled points down as edges the way `arc` does and flags them as one curve.
+//!  - `Model::draw_curve_for`: lays the sampled points down as edges the way `arc` does and flags them as one curve.
 
 use crate::model::{Edge, Id, Model, Vertex, WELD};
 use anyhow::{bail, Result};
@@ -93,12 +93,7 @@ pub struct CurveResult {
 
 impl Model {
     /// Draw sampled points as edges (a closed loop on one plane makes a face, as lines do) and flag them as one curve.
-    /// `closed`: the list ends on its first point.
-    pub fn draw_curve(&mut self, pts: &[DVec3], closed: bool) -> Result<CurveResult> {
-        self.draw_curve_for(pts, closed, false)
-    }
-
-    /// `draw_curve`; `untrusted` (a plugin or an agent) limits how often the curve may meet what is already drawn and
+    /// `closed`: the list ends on its first point. `untrusted` (a plugin or an agent) limits how often the curve may meet what is already drawn and
     /// how long it may take.
     pub fn draw_curve_for(&mut self, pts: &[DVec3], closed: bool, untrusted: bool) -> Result<CurveResult> {
         let mut pts = distinct(pts);

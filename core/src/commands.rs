@@ -1153,6 +1153,10 @@ impl Engine {
                 // dimensions on sheets follow what the command did, in the same undo step (see `anchors`)
                 if mutates && !moves_work_only && !is_new && !is_open {
                     self.settle_anchors();
+                    // the keys of an object that is gone go too, or the animation stays as long as they were
+                    let mut anim = std::mem::take(&mut self.model.anim);
+                    anim.prune(&self.model);
+                    self.model.anim = anim;
                 }
                 v["ok"] = json!(true);
                 // pictures left out of a render, an import or a projection are said, never dropped silently
