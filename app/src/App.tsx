@@ -50,6 +50,7 @@ import { DimensionInfo } from "./dimensioninfo";
 import { pickDimension, pickedDimension, usePickedDimension } from "./dimsel";
 import { Environments, Examples, Templates } from "./environments";
 import { Library } from "./library";
+import { MeasureFields, setReading } from "./measurebox";
 import { Outliner, Tags } from "./outliner";
 import { ModelPanel } from "./modelpanel";
 import { DesignPanel } from "./designpanel";
@@ -254,7 +255,6 @@ function ModelingApp() {
     setColorState(c);
     setPaintMaterial(null);
   };
-  const [measure, setMeasure] = useState({ label: "", value: "" });
   const [typed, setTyped] = useState("");
   const [toast, setToast] = useState<{ text: string; bad?: boolean; undo?: boolean } | null>(null);
   // the Vertical layout remembers the tab you last chose (the other layouts start on the Outliner)
@@ -1108,11 +1108,20 @@ function ModelingApp() {
     switchWs("layout");
   };
 
+  const setByTag = useCallback((on: boolean) => setStyles((was) => ({ ...was, byTag: on })), []);
+
   const deleteSelection = useCallback(async () => {
+    // a picked dimension is a note, not in the selection: Delete takes it when nothing else is picked
+    const dim = pickedDimension();
+    if (isEmpty(sel) && dim != null) {
+      pickDimension(null);
+      if (scene?.annotations.some((a) => a.id === dim)) await run({ cmd: "delete", ids: [dim] });
+      return;
+    }
     if (isEmpty(sel)) return;
     await run({ cmd: "delete", ids: selIds(sel) });
     setSel(EMPTY);
-  }, [sel, run]);
+  }, [sel, run, scene]);
 
   /** Make Group (Edit menu, and Arrange in the right panel): faces, groups and components go inside a new group */
   const groupSelection = async () => {
@@ -1427,7 +1436,9 @@ function ModelingApp() {
   fileRef2.current = file;
 
   /** the menu bar: the same handlers the keys, the command search and the buttons use */
+  const dimPicked = usePickedDimension() != null && !!scene?.annotations.some((a) => a.kind === "dimension" && a.id === pickedDimension());
   const menuCtx: MenuCtx = {
+    dimensionPicked: dimPicked,
     selection: { total: selIds(sel).length, faces: sel.faces.length, edges: sel.edges.length, groups: sel.groups.length, instances: sel.instances.length },
     canPaste: clip.current != null,
     editing: scene?.activeGroup != null || scene?.editing != null,
@@ -1630,7 +1641,6 @@ function ModelingApp() {
   const docName = currentFile ? currentFile.split("/").pop()!.replace(/\.sketchcraft$/, "") : tr("app.untitled");
   const selCount = selIds(sel).length;
   // a picked model dimension is shown in Entity Info like a selection (#445); picking geometry lets go of it
-  const dimPicked = usePickedDimension() != null && !!scene?.annotations.some((a) => a.kind === "dimension" && a.id === pickedDimension());
   // picking a dimension shows its fields: the Channel Box's Attributes tab holds them
   useEffect(() => {
     if (dimPicked) setCbTab("attributes");
@@ -1777,7 +1787,7 @@ function ModelingApp() {
       }}
     />
   );
-  const outlinerEl = scene && <Outliner scene={scene} sel={sel} setSel={setSel} run={run} byTag={!!styles.byTag} setByTag={(on) => setStyles((s) => ({ ...s, byTag: on }))} />;
+  const outlinerEl = scene && <Outliner scene={scene} sel={sel} setSel={setSel} run={run} byTag={!!styles.byTag} setByTag={setByTag} />;
   const viewsEl = scene && <Views scene={scene} run={run} camera={() => ({ ...api.current!.camera(), ...sceneProps() })} goTo={(c) => showView(c as Parameters<typeof showView>[0])} onMatchPhoto={startMatch} onPhotoModel={() => setShowPhotoModel(true)} onRefImage={() => setShowRef(true)} selected={selIds(sel)} />;
   // the Classic tray: the same panels, stacked and collapsible (tray.ts has the order)
   const trayOn = trayShown(layout, tray);
@@ -2279,7 +2289,7 @@ function ModelingApp() {
           tpaint={tpaint}
           setTPaint={setTPaint}
           run={vpRun}
-          onMeasure={(label, value) => setMeasure({ label, value })}
+          onMeasure={setReading}
           onContext={(x, y) => setMenu({ x, y })}
           onToast={say}
           onSection={(on) => {
@@ -2479,8 +2489,7 @@ function ModelingApp() {
             submitTyped(typed);
           }}
         >
-          <label className={measure.label ? "" : "idle"}>{measure.label || tr("app.value")}</label>
-          <input ref={typedRef} value={typed} placeholder={measure.value || tr("app.typeEnter")} onChange={(e) => Date.now() - handKey.current > 100 && setTyped(e.target.value)} onKeyDown={onTypedKeyDown} />
+          <MeasureFields ref={typedRef} typed={typed} onChange={(e) => Date.now() - handKey.current > 100 && setTyped(e.target.value)} onKeyDown={onTypedKeyDown} />
         </form>
         </>
         )}

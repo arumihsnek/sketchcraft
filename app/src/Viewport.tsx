@@ -45,8 +45,9 @@ import { pickDimension, pickedDimension, subscribeDimension } from "./dimsel";
 import { AXES, AXIS_COLORS, closestOnLine, infer, pruneRecent, rayFrom, setDrawingAxes, V, type Axis, type InferEnv, type Pick, type Snap } from "./inference";
 import { combine, EMPTY, selIds, selMode, toggle, type Sel } from "./selection";
 import { formatLength, parseLengths } from "./units";
+import { anchorOf, axesOf, gripsOf, pull, typedFactor, type Grip, type Triple } from "./scalegrips";
 import { limitTube, parseTorusTyped, torusCommand } from "./torus";
-import { autoTagColor, ACCENT, WARN_RED, BACKGROUNDS, hasSky, skyDome, tintSky } from "./viewport/colors";
+import { autoTagColor, ACCENT, SCALE_GREEN, WARN_RED, BACKGROUNDS, hasSky, skyDome, tintSky } from "./viewport/colors";
 import { hexNumber, loadSelectionStyle, onSelectionStyle } from "./selectionstyle";
 import { splitLocked } from "./viewport/lockedsel";
 import { PresenceLayer } from "./viewport/presence";
@@ -178,6 +179,10 @@ export default function Viewport(props: Props) {
     model: THREE.Group;
     overlay: THREE.Group;
     preview: THREE.Group;
+    /** the Scale tool's handles */
+    grips: THREE.Group;
+    /** what was just moved, turned or scaled, shown where it goes until the engine's answer is drawn */
+    settling: THREE.Group;
     /** SubD mode's cage and live surface */
     cage: THREE.Group;
     ground: THREE.Group;
@@ -237,6 +242,8 @@ export default function Viewport(props: Props) {
     lock: Axis | null;
     hover: number | null;
     hoverEdge: number | null;
+    /** Scale: the handle under the pointer */
+    hoverGrip: Grip | null;
     /** Wall pull: the wall under the cursor (plan null: asking the engine, or it isn't a wall that can be pulled) */
     wall: { face: number; plan: WallPlan | null; scene: Scene; at: THREE.Vector3 } | null;
     /** Room mode: the rooms (for their labels), and the low-walls clip, a view setting that never reaches the model */
@@ -275,7 +282,7 @@ export default function Viewport(props: Props) {
     labels: LabelSpec[];
     liveLabels: LabelSpec[];
     labelEls: Map<string, HTMLDivElement>;
-  }>({ press: null, labels: [], liveLabels: [], labelEls: new Map(), op: null, last: null, lastAt: -1, lock: null, hover: null, hoverEdge: null, wall: null, rooms: [], cutaway: null, snap: null, shiftLock: false, zoomY: null, zoomAt: null, space: false, spaceUsed: false, built: null, drawn: null, fitted: false, fitNext: false, section: null, segs: { circle: 24, polygon: 6, spline: DEFAULT_SPLINE_SEGMENTS, loop: 1, loopT: null }, loopRing: null, rightDown: null, menuAt: -1e9, panAt: -1e9, selOverride: null });
+  }>({ press: null, labels: [], liveLabels: [], labelEls: new Map(), op: null, last: null, lastAt: -1, lock: null, hover: null, hoverEdge: null, hoverGrip: null, wall: null, rooms: [], cutaway: null, snap: null, shiftLock: false, zoomY: null, zoomAt: null, space: false, spaceUsed: false, built: null, drawn: null, fitted: false, fitNext: false, section: null, segs: { circle: 24, polygon: 6, spline: DEFAULT_SPLINE_SEGMENTS, loop: 1, loopT: null }, loopRing: null, rightDown: null, menuAt: -1e9, panAt: -1e9, selOverride: null });
 
   /** render on demand: decides each animation frame whether the view needs drawing */
   const frameWatch = useRef<FrameWatch | null>(null);
@@ -527,11 +534,13 @@ export default function Viewport(props: Props) {
     const overlay = new THREE.Group();
     const preview = new THREE.Group();
     const cage = new THREE.Group();
-    world.add(model, overlay, preview, cage, cloudGroup.current);
+    const grips = new THREE.Group();
+    const settling = new THREE.Group();
+    world.add(model, overlay, preview, grips, settling, cage, cloudGroup.current);
     // only the model's own faces cast ambient occlusion
-    for (const o of [overlay, preview, cage]) skipAO(o);
+    for (const o of [overlay, preview, grips, settling, cage]) skipAO(o);
 
-    t.current = { renderer, persp, ortho, camera: persp, controls, world, sun, model, overlay, preview, cage, ground, sky, catcher, pickMesh: null, editMesh: null, groundZ: 0 };
+    t.current = { renderer, persp, ortho, camera: persp, controls, world, sun, model, overlay, preview, grips, settling, cage, ground, sky, catcher, pickMesh: null, editMesh: null, groundZ: 0 };
     const syncControlsNear = () => syncPerspectiveNear(t.current!.camera.position.distanceTo(controls.target));
     controls.addEventListener("change", syncControlsNear);
 
@@ -1637,6 +1646,7 @@ export default function Viewport(props: Props) {
         frameFlatPanes(); // Four Views: Top, Front and Right on the new model too, not where the empty one was
       }
     }
+    settled(); // what was moved is drawn in its new place now
     drawOverlay();
     // points to line up with that this model no longer has go (#516)
     pruneRecent(sceneNow());
@@ -2281,6 +2291,7 @@ export default function Viewport(props: Props) {
     } finally {
       faceMemo.current = null;
     }
+    drawGrips();
   }
 
   function drawOverlayContents(T: NonNullable<typeof t.current>, s: NonNullable<typeof live.current.scene>) {
@@ -2505,6 +2516,7 @@ export default function Viewport(props: Props) {
     st.current.op = null;
     st.current.lock = null;
     clearPreview();
+    drawGrips();
     setHint(null);
     setBox(null);
     live.current.onMeasure("", "");
@@ -3079,6 +3091,7 @@ export default function Viewport(props: Props) {
     const nums = s.split(/[ ,;]+/).map(Number).filter((x) => !Number.isNaN(x));
     // lengths understand units: 8, 8m, 250cm, 8', 10'6", 96"
     const lens = parseLengths(s, units);
+    const sized = /[a-z'"]/i.test(s); // a size with its unit ("2m"), which for Scale is not a factor
     const L = live.current;
 
     // "[x, y, z]": to that point; "<x, y, z>": by that much (SketchUp), for Move and Line
@@ -3284,12 +3297,17 @@ export default function Viewport(props: Props) {
         if (!op.ref) return;
         op.angle = nums[0];
         return void (await commitRotate());
-      case "scale":
-        op.factor = nums[0];
+      case "scale": {
+        const f = typedFactor(op.axes, arr(op.box.getSize(new THREE.Vector3())) as Triple, sized ? lens : nums, sized);
+        if (!f) return;
+        op.factor = f;
         return void (await commitScale());
+      }
     }
     // nothing in progress: retype the last push / move / rotate / scale
     if (!last || (["push", "move"].includes(last.t) && !lens.length)) return;
+    const again = last.t === "scale" ? typedFactor(last.axes, last.size, sized ? lens : nums, sized) : null;
+    if (last.t === "scale" && !again) return;
     // only while the model is still as that step left it (the engine checks: an agent or another program may have
       // changed it since); refused, nothing is undone and nothing is made
       if (!(await L.run({ cmd: "undo", if_rev: st.current.lastAt })).ok) return;
@@ -3310,7 +3328,7 @@ export default function Viewport(props: Props) {
       await run({ cmd: "rotate", ids: last.ids, center: arr(last.center), axis: arr(last.n), angle: nums[0] });
       remember({ ...last, angle: nums[0] });
     } else if (last.t === "scale") {
-      await run({ cmd: "scale", ids: last.ids, center: arr(last.center), factor: nums.length >= 3 ? nums.slice(0, 3) : nums[0] });
+      await run({ cmd: "scale", ids: last.ids, center: arr(last.center), factor: scaleFactor(again!) });
     }
   }
 
@@ -3825,9 +3843,10 @@ export default function Viewport(props: Props) {
     const op = st.current.op;
     if (op?.t !== "move") return;
     st.current.op = null;
-    clearPreview();
-    if (op.delta.length() < 1e-6) return;
-    const r = await run({ cmd: op.copy ? "duplicate" : "move", ids: op.copy ? copyable(op.ids) : op.ids, by: arr(op.delta) });
+    if (op.delta.length() < 1e-6) return clearPreview();
+    // a typed distance: the ghost goes there too
+    if (!op.vertex) ghost(new THREE.Matrix4().makeTranslation(op.delta));
+    const r = await runSettling({ cmd: op.copy ? "duplicate" : "move", ids: op.copy ? copyable(op.ids) : op.ids, by: arr(op.delta) });
     if (r.ok) {
       remember({ t: "move", ids: op.ids, by: op.delta.clone(), copy: op.copy });
       if (op.copy) live.current.onToast(tl("vp.copiedHint"));
@@ -3838,7 +3857,7 @@ export default function Viewport(props: Props) {
     const op = st.current.op;
     if (op?.t !== "rotate" || !op.ref) return;
     st.current.op = null;
-    clearPreview();
+    if (live.current.tool === "protractor" || op.copy) clearPreview();
     if (live.current.tool === "protractor") {
       // an angled guide line through the center
       const dir = op.ref.clone().sub(op.center).normalize().applyAxisAngle(op.n, THREE.MathUtils.degToRad(op.angle));
@@ -3855,7 +3874,8 @@ export default function Viewport(props: Props) {
       return;
     }
     const ids = op.ids;
-    const r = await run({ cmd: "rotate", ids, center: arr(op.center), axis: arr(op.n), angle: r4(op.angle) });
+    ghost(about(op.center, new THREE.Matrix4().makeRotationAxis(op.n, THREE.MathUtils.degToRad(op.angle))));
+    const r = await runSettling({ cmd: "rotate", ids, center: arr(op.center), axis: arr(op.n), angle: r4(op.angle) });
     if (r.ok) remember({ t: "rotate", ids, center: op.center, n: op.n, angle: op.angle });
   }
 
@@ -3887,10 +3907,22 @@ export default function Viewport(props: Props) {
     const op = st.current.op;
     if (op?.t !== "scale") return;
     st.current.op = null;
-    clearPreview();
-    if (Math.abs(op.factor - 1) < 1e-4 || op.factor === 0) return;
-    const r = await run({ cmd: "scale", ids: op.ids, center: arr(op.center), factor: r4(op.factor) });
-    if (r.ok) remember({ t: "scale", ids: op.ids, center: op.center, factor: op.factor });
+    if (op.factor.every((f) => Math.abs(f - 1) < 1e-4) || op.factor.includes(0)) {
+      clearPreview();
+      return drawGrips();
+    }
+    ghost(about(op.center, new THREE.Matrix4().makeScale(...op.factor)));
+    const r = await runSettling({ cmd: "scale", ids: op.ids, center: arr(op.center), factor: scaleFactor(op.factor) });
+    if (r.ok) remember({ t: "scale", ids: op.ids, center: op.center, axes: op.axes, size: arr(op.box.getSize(new THREE.Vector3())) as Triple });
+    else drawGrips();
+  }
+  /** one number when every way is scaled alike, else one for each axis */
+  function scaleFactor(f: Triple): number | number[] {
+    return f[0] === f[1] && f[1] === f[2] ? r6(f[0]) : f.map(r6);
+  }
+  /** `m`, done about the point `c` instead of the origin */
+  function about(c: THREE.Vector3, m: THREE.Matrix4): THREE.Matrix4 {
+    return new THREE.Matrix4().makeTranslation(c).multiply(m).multiply(new THREE.Matrix4().makeTranslation(-c.x, -c.y, -c.z));
   }
 
   async function commitWall(closed: boolean) {
@@ -3935,21 +3967,118 @@ export default function Viewport(props: Props) {
   }
 
   /** A see-through copy of the selection under a transform (move/rotate/scale preview). */
+  // Made once for each selection and only placed again as the pointer moves: finding its triangles goes over the whole
+  // model, which at every move made a drag in a big model trail behind the pointer.
+  const ghostKept = useRef<{ scene: Scene; sel: Sel; group: THREE.Group } | null>(null);
   function ghost(m: THREE.Matrix4) {
     const T = t.current!;
     const sel = selNow();
-    const pos = trianglesOf(ownersOf(sel));
-    if (pos.length) {
-      const g = overlayMesh(pos, 0.3);
-      g.applyMatrix4(m);
-      T.preview.add(g);
+    const scene = sceneNow();
+    let kept = ghostKept.current;
+    if (!kept || kept.scene !== scene || kept.sel !== sel) {
+      if (kept) freeGroup(kept.group);
+      const group = new THREE.Group();
+      group.matrixAutoUpdate = false;
+      const pos = trianglesOf(ownersOf(sel));
+      if (pos.length) group.add(overlayMesh(pos, 0.3));
+      const sl = selectionLines(sel);
+      if (sl.length) group.add(lines(sl, ACCENT, false));
+      kept = ghostKept.current = { scene, sel, group };
     }
-    const sl = selectionLines(sel);
-    if (sl.length) {
-      const l = lines(sl, ACCENT, false);
-      l.applyMatrix4(m);
-      T.preview.add(l);
+    kept.group.matrix.copy(m);
+    kept.group.matrixWorldNeedsUpdate = true;
+    T.preview.add(kept.group);
+  }
+
+  function freeGroup(g: THREE.Object3D) {
+    g.traverse((o) => {
+      (o as THREE.Mesh).geometry?.dispose();
+      ((o as THREE.Mesh).material as THREE.Material | undefined)?.dispose();
+    });
+    g.removeFromParent();
+  }
+
+  /** Run what a drag ended with, its ghost staying where it was let go until the model is drawn with the change
+   *  (taken away at once, the part was back in its old place until the engine answered, then jumped). */
+  async function runSettling(cmd: Record<string, unknown>): Promise<Reply> {
+    const T = t.current;
+    const g = ghostKept.current?.group;
+    if (T && g && g.parent === T.preview) {
+      settled();
+      T.settling.add(g); // (out of the preview: a pointer move clears that)
+      ghostKept.current = null;
     }
+    clearPreview();
+    try {
+      const r = await run(cmd);
+      if (!r.ok) settled();
+      return r;
+    } catch (e) {
+      settled();
+      throw e;
+    }
+  }
+  function settled() {
+    const T = t.current;
+    if (T) for (const g of [...T.settling.children]) freeGroup(g);
+  }
+
+  // ---- Scale's handles ------------------------------------------------------
+  const gripBox = useRef<{ scene: Scene; sel: Sel; box: THREE.Box3; grips: Grip[] } | null>(null);
+  /** the box round what is selected, and its grips (worked out once for each selection) */
+  function scaleGrips() {
+    const scene = sceneNow();
+    const sel = selNow();
+    let g = gripBox.current;
+    if (!g || g.scene !== scene || g.sel !== sel) {
+      const box = new THREE.Box3();
+      const at = new THREE.Vector3();
+      for (const list of [trianglesOf(ownersOf(sel)), selectionLines(sel)]) for (let i = 0; i + 2 < list.length; i += 3) box.expandByPoint(at.set(list[i], list[i + 1], list[i + 2]));
+      g = gripBox.current = { scene, sel, box, grips: gripsOf(box) };
+    }
+    return g;
+  }
+  function gripDots(at: THREE.Vector3[], color: number, size: number): THREE.Object3D[] {
+    // a dark square under each, so they show on any colour
+    return ([[0x1d1e24, size + 3], [color, size]] as const).map(([c, px], i) => {
+      const dots = new THREE.Points(new THREE.BufferGeometry().setFromPoints(at), new THREE.PointsMaterial({ color: c, size: px, sizeAttenuation: false, depthTest: false, depthWrite: false, transparent: true }));
+      dots.renderOrder = 20 + i;
+      return dots;
+    });
+  }
+  function boxLines(box: THREE.Box3, m?: THREE.Matrix4): THREE.Object3D {
+    const { min, max } = box;
+    const c = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => new THREE.Vector3(i & 1 ? max.x : min.x, i & 2 ? max.y : min.y, i & 4 ? max.z : min.z));
+    if (m) c.forEach((q) => q.applyMatrix4(m));
+    return lines([0, 1, 2, 3, 4, 5, 6, 7, 0, 2, 1, 3, 4, 6, 5, 7, 0, 4, 1, 5, 2, 6, 3, 7].flatMap((i) => arr(c[i])), SCALE_GREEN, false);
+  }
+  function drawGrips() {
+    const T = t.current;
+    if (!T) return;
+    for (const g of [...T.grips.children]) freeGroup(g);
+    if (live.current.tool !== "scale" || !live.current.scene || st.current.op || T.settling.children.length || !selIds(selNow()).length) return;
+    const { box, grips } = scaleGrips();
+    if (!grips.length) return;
+    const hot = st.current.hoverGrip;
+    T.grips.add(boxLines(box), ...gripDots(grips.filter((g) => g !== hot).map((g) => g.at), SCALE_GREEN, 8));
+    // the one a press would pull, and what would stay put
+    if (hot && grips.includes(hot)) T.grips.add(...gripDots([hot.at, anchorOf(hot, box)], WARN_RED, 10));
+  }
+  /** the grip under the pointer: the nearest on screen, and of ones on top of each other the one in front */
+  function gripUnder(e: { clientX: number; clientY: number; pointerType?: string }): Grip | null {
+    if (!selIds(selNow()).length) return null;
+    const T = t.current!;
+    const r = rect();
+    const reach = e.pointerType === "touch" ? 24 : 12;
+    const near = scaleGrips()
+      .grips.map((grip) => {
+        const q = grip.at.clone().project(T.camera);
+        return { grip, z: q.z, d: Math.hypot(r.left + (q.x * 0.5 + 0.5) * r.width - e.clientX, r.top + (-q.y * 0.5 + 0.5) * r.height - e.clientY) };
+      })
+      .filter((x) => x.z <= 1 && x.d < reach);
+    if (!near.length) return null;
+    const best = Math.min(...near.map((x) => x.d));
+    return near.filter((x) => x.d < best + 3).reduce((a, b) => (b.z < a.z ? b : a)).grip;
   }
 
   // ---------------------------------------------------------------- input
@@ -4476,13 +4605,17 @@ export default function Viewport(props: Props) {
       return;
     };
     const moveScale = ({ e, L, op }: MoveArgs<"scale">) => {
-      const q = ray(e).intersectPlane(new THREE.Plane().setFromNormalAndCoplanarPoint(UP, op.center), new THREE.Vector3());
-      if (!q) return;
-      op.factor = Math.round((q.distanceTo(op.center) / Math.max(op.start.distanceTo(op.center), 1e-6)) * 100) / 100;
-      const c = op.center;
-      const f = op.factor;
-      ghost(new THREE.Matrix4().makeTranslation(c.x, c.y, c.z).multiply(new THREE.Matrix4().makeScale(f, f, f)).multiply(new THREE.Matrix4().makeTranslation(-c.x, -c.y, -c.z)));
-      L.onMeasure(tl("tool.scale"), `${f.toFixed(2)}×`);
+      const to = pull(op.grip, op.box, ray(e), { keep: e.shiftKey, aboutCenter: e.altKey || e.ctrlKey });
+      if (to) {
+        op.center = to.anchor;
+        op.factor = to.factor;
+        op.axes = to.axes;
+      }
+      const m = about(op.center, new THREE.Matrix4().makeScale(...op.factor));
+      ghost(m);
+      T.preview.add(boxLines(op.box, m), ...gripDots([op.grip.at.clone().applyMatrix4(m), op.center], WARN_RED, 10));
+      const all = op.axes.every(Boolean);
+      L.onMeasure(tl("tool.scale"), all ? `${op.factor[0].toFixed(2)}×` : op.factor.filter((_, i) => op.axes[i]).map((f) => `${f.toFixed(2)}×`).join(", "));
       return;
     };
 
@@ -4660,6 +4793,22 @@ export default function Viewport(props: Props) {
 
       // Door and Window tools: the opening's outline on the hovered wall (#264)
       if (L.tool === "door" || L.tool === "window") return hoverOpening(e, L.tool);
+
+      // Scale with something selected: the handle a press would pull
+      if (L.tool === "scale") {
+        const g = gripUnder(e);
+        if (g !== st.current.hoverGrip) {
+          st.current.hoverGrip = g;
+          drawGrips();
+        }
+        if (g) {
+          if (st.current.hover != null) {
+            st.current.hover = null;
+            drawOverlay();
+          }
+          return setHint(null);
+        }
+      }
 
       // nothing in progress: show what a click would hit
       if (["axes", "line", "freehand", "spline", "arc", "arccenter", "arc3", "pie", "rect", "rrect", "circle", "polygon", "torus", "tape", "dimension", "text", "move", "rotate", "scale", "place", "wall", "stairs", "column", "protractor"].includes(L.tool)) {
@@ -4990,6 +5139,24 @@ export default function Viewport(props: Props) {
         if (q && q.distanceTo(op.center) > 1e-4) op.ref = q;
         return;
       }
+      if (L.tool === "scale") {
+        const grip = gripUnder(e);
+        if (grip) {
+          const { box } = scaleGrips();
+          st.current.op = { t: "scale", grip, box, center: anchorOf(grip, box), factor: [1, 1, 1], axes: axesOf(grip, box), ids: selIds(sel) };
+          st.current.hoverGrip = null;
+          drawGrips();
+          L.onMeasure(tl("tool.scale"), "1.00×");
+          return;
+        }
+        // not on a handle: what is there gets the handles (over nothing, the selection stays)
+        const he = pickEdge(e);
+        const h = he == null ? pickNear(e) : null;
+        const ent = h && entityOf(h);
+        if (he != null) L.setSel({ ...EMPTY, edges: curveOf(he) });
+        else if (ent && !sel[ent.kind].includes(ent.id)) L.setSel(toggle(EMPTY, ent.kind, ent.id, false));
+        return;
+      }
       // nothing selected, Move on a corner: grab just that point (the faces around it follow)
       if (L.tool === "move" && selIds(sel).length === 0 && !e.altKey && !e.ctrlKey) {
         const v = vertexUnder(e);
@@ -5014,15 +5181,7 @@ export default function Viewport(props: Props) {
       const ids = selIds(s2);
       const sn = infer(E, e, {});
       if (L.tool === "move") st.current.op = { t: "move", base: sn.p, ids, delta: new THREE.Vector3(), copy: e.altKey || e.ctrlKey };
-      else if (L.tool === "rotate") st.current.op = { t: "rotate", center: sn.p, n: sn.face ? V(sn.face.normal) : UP.clone(), ref: null, angle: 0, ids, copy: e.altKey || e.ctrlKey };
-      else {
-        const pos = trianglesOf(ownersOf(s2));
-        const b = new THREE.Box3();
-        for (let i = 0; i < pos.length; i += 3) b.expandByPoint(new THREE.Vector3(pos[i], pos[i + 1], pos[i + 2]));
-        const c = b.isEmpty() ? sn.p : new THREE.Vector3((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2, b.min.z);
-        const start = ray(e).intersectPlane(new THREE.Plane().setFromNormalAndCoplanarPoint(UP, c), new THREE.Vector3()) ?? sn.p;
-        st.current.op = { t: "scale", center: c, start, factor: 1, ids };
-      }
+      else st.current.op = { t: "rotate", center: sn.p, n: sn.face ? V(sn.face.normal) : UP.clone(), ref: null, angle: 0, ids, copy: e.altKey || e.ctrlKey };
       return;
     };
     const downTape = async ({ e, E, op }: DownArgs) => {
@@ -5412,7 +5571,7 @@ export default function Viewport(props: Props) {
       const sel = selNow();
       // remember the press: dragging and releasing finishes the shape (click-drag drawing)
       st.current.press = { x: e.clientX, y: e.clientY, fresh: !op };
-      if (["line", "rect", "circle", "polygon", "tape", "dimension", "move", "room"].includes(L.tool)) el.setPointerCapture(e.pointerId);
+      if (["line", "rect", "circle", "polygon", "tape", "dimension", "move", "scale", "room"].includes(L.tool)) el.setPointerCapture(e.pointerId);
 
       switch (L.tool) {
         case "select":
@@ -5570,6 +5729,7 @@ export default function Viewport(props: Props) {
         if (op.t === "circle") return void (await commitCircle());
         if (op.t === "tape") return void (await commitTape(op.cur));
         if (op.t === "move") return void (await commitMove());
+        if (op.t === "scale") return void (await commitScale());
         if (op.t === "room") return void (await commitRoom());
         if (op.t === "dim" && !op.b && op.cur.distanceTo(op.a) > 1e-4) {
           op.b = op.cur;
