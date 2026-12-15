@@ -1,6 +1,7 @@
 //! What the window calls (app/src/viewmath.ts). The page owns the memory past `__heap_base`: it writes the numbers there,
 //! passes where they are, and reads the answer from the room it set aside. All numbers are f64, points three in a row.
 
+use crate::marquee::{Mark, Marquee};
 use crate::snap::{self, Ask, Edge, Guide, Hit, Plane, Ray, Recent, Scene, View};
 use crate::units::{self, Unit};
 use crate::{curve, opening};
@@ -307,4 +308,26 @@ pub unsafe extern "C" fn lengths_typed(text: *const u8, n: usize, units: u32, ou
         }
     });
     k
+}
+
+// ---- the selection rectangle ----
+
+/// Go over `n` pieces at `xyz` (triangles when `corners` is 3, else lines; three f32 a corner) whose owners are at `owners`
+/// (u32: places in `marks`, or none of them). `given`: the 16 numbers of the projection times the view matrix, then the
+/// rectangle's left, right, bottom and top. `marks` has a byte for each thing: 0 not seen, 1 taken, 2 left.
+///
+/// # Safety
+/// Each pointer holds as many as said, apart from each other, and each mark is one of the three.
+#[no_mangle]
+pub unsafe extern "C" fn marquee(given: *const [f64; 20], crossing: u32, xyz: *const f32, corners: u32, owners: *const u32, n: usize, marks: *mut Mark, n_marks: usize) {
+    let &[a, b, c, d, e, f, g, h, i, j, k, l, m, o, p, q, left, right, bottom, top] = &*given;
+    let view = DMat4::from_cols_array(&[a, b, c, d, e, f, g, h, i, j, k, l, m, o, p, q]);
+    let it = Marquee::new(view, left, right, bottom, top, crossing != 0);
+    let owners = std::slice::from_raw_parts(owners, n);
+    let marks = std::slice::from_raw_parts_mut(marks, n_marks);
+    if corners == 3 {
+        it.look::<3>(std::slice::from_raw_parts(xyz.cast(), n), owners, marks);
+    } else {
+        it.look::<2>(std::slice::from_raw_parts(xyz.cast(), n), owners, marks);
+    }
 }

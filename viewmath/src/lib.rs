@@ -7,6 +7,7 @@
 //! is none of it.
 
 pub mod curve;
+pub mod marquee;
 pub mod opening;
 pub mod snap;
 pub mod units;

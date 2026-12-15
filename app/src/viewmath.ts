@@ -20,6 +20,7 @@ interface Exports {
   snap_guide(half: number): number;
   snap_forget(all: number): void;
   snap_remembers(): number;
+  marquee(given: number, crossing: number, xyz: number, corners: number, owners: number, n: number, marks: number, nMarks: number): void;
   length_label(m: number, units: number, out: number): number;
   length_typed(text: number, n: number, units: number): number;
   lengths_typed(text: number, n: number, units: number, out: number, room: number): number;
@@ -333,4 +334,44 @@ export function typedLengths(text: string, units: string): number[] {
   if (!t) return [];
   const n = wasm!.lengths_typed(t.base, t.n, unitNumber(units), t.out, MOST_TYPED);
   return Array.from(new Float64Array(wasm!.memory.buffer, t.out, n));
+}
+
+// ---- the selection rectangle (viewmath/src/marquee.rs) ----------------------
+
+/** Triangles (`corners` 3) or lines (2), their corners' coordinates in a row, and whose each is: a place in the list of
+ *  things that may be selected, or NOBODY. */
+export interface Pieces {
+  corners: 2 | 3;
+  xyz: ArrayLike<number>;
+  owners: Uint32Array;
+}
+export const NOBODY = 0xffffffff;
+/** pieces copied over at a time, so that a big model doesn't have to be in the memory twice */
+const AT_A_TIME = 16384;
+
+/** Which of `things` things the rectangle takes: those wholly inside it or (`crossing`) those it touches. `matrix` is the
+ *  camera's projection times its view matrix; the rectangle is in the view, -1 to 1 each way. */
+export function marqueeTakes(matrix: ArrayLike<number>, rect: { left: number; right: number; bottom: number; top: number }, crossing: boolean, things: number, all: Pieces[]): boolean[] {
+  if (!wasm || !things) return [];
+  const bytes = 160 + AT_A_TIME * (36 + 4) + things;
+  const { base, f64 } = room(wasm, Math.ceil(bytes / POINT));
+  for (let i = 0; i < 16; i++) f64[base / 8 + i] = matrix[i];
+  f64.set([rect.left, rect.right, rect.bottom, rect.top], base / 8 + 16);
+  const ownersAt = base + 160, xyzAt = ownersAt + AT_A_TIME * 4, marksAt = xyzAt + AT_A_TIME * 36;
+  const buffer = wasm.memory.buffer;
+  const marks = new Uint8Array(buffer, marksAt, things).fill(0);
+  const ownersTo = new Uint32Array(buffer, ownersAt, AT_A_TIME);
+  const xyzTo = new Float32Array(buffer, xyzAt, AT_A_TIME * 9);
+  for (const { corners, xyz, owners } of all) {
+    const each = corners * 3;
+    const pieces = Math.min(owners.length, Math.floor(xyz.length / each));
+    for (let from = 0; from < pieces; from += AT_A_TIME) {
+      const n = Math.min(AT_A_TIME, pieces - from);
+      ownersTo.set(owners.subarray(from, from + n));
+      if (xyz instanceof Float32Array) xyzTo.set(xyz.subarray(from * each, (from + n) * each));
+      else for (let i = 0; i < n * each; i++) xyzTo[i] = xyz[from * each + i];
+      wasm.marquee(base, crossing ? 1 : 0, xyzAt, corners, ownersAt, n, marksAt, things);
+    }
+  }
+  return Array.from(marks, (m) => m === 1);
 }
