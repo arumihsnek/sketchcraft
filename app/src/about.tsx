@@ -14,6 +14,11 @@ const WHERE: [LinkName, string][] = [
   ["changelog", "about.changelog"],
 ];
 
+// People who fund SketchCraft's code signing (GitHub Sponsors). Named supporters first, then the ones who chose to stay
+// private (shown as "Private sponsor"). Kept by hand, unlike the code thank-you, which is read from git history.
+const SUPPORTERS = ["Alvaro Celis", "Clark Wray"];
+const PRIVATE_SUPPORTERS = 2;
+
 export function AboutDialog({ onClose }: { onClose: () => void }) {
   const { t } = useLocale();
   return (
@@ -55,6 +60,18 @@ export function AboutDialog({ onClose }: { onClose: () => void }) {
           </ul>
         </section>
       )}
+      <section className="about-thanks about-supporters" aria-labelledby="about-supporters-title">
+        <h3 id="about-supporters-title">{t("about.supporters")}</h3>
+        <p>{t("about.supportersNote")}</p>
+        <ul>
+          {SUPPORTERS.map((name) => (
+            <li key={name}>{name}</li>
+          ))}
+          {Array.from({ length: PRIVATE_SUPPORTERS }, (_, i) => (
+            <li key={`private-${i}`}>{t("about.privateSponsor")}</li>
+          ))}
+        </ul>
+      </section>
       {/* names and the license's own words, so there is nothing to translate */}
       <details className="about-notice">
         <summary>Intel Open Image Denoise · Apache License 2.0</summary>
