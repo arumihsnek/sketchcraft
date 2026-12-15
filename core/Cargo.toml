@@ -42,5 +42,9 @@ libc = "0.2"
 # (ureq bundles the webpki roots), no OpenSSL and no native TLS; nothing here is built for desktop or the browser.
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 
+[target.'cfg(not(any(target_arch = "wasm32", target_os = "android")))'.dependencies]
+# Render on the graphics card (pt/gpu.rs): Metal, DirectX 12 and Vulkan; the processor does it where there is none
+wgpu = { version = "=31.0.1", default-features = false, features = ["std", "wgsl", "metal", "dx12", "vulkan"] }
+
 [dev-dependencies]
 zip = { version = "9", default-features = false, features = ["deflate"] }
