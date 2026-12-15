@@ -1,18 +1,20 @@
 #!/usr/bin/env node
 // Build viewmath/ (the 3D view's per-move maths, in Rust) as the WebAssembly module the window loads, and write it to
-// app/src/viewmath.wasm.ts. That file is checked in, so working on the interface needs no Rust; CI builds it again and
-// fails when the two differ.
+// app/src/viewmath.wasm.ts, and the same module as plain JavaScript in app/src/viewmath.plain.ts, for a web view whose
+// policy blocks WebAssembly (macOS 10.15, #665). Both are checked in, so working on the interface needs no Rust; CI builds
+// them again and fails when they differ.
 //   node tools/viewmath/build.mjs           write it (after changing viewmath/src)
 //   node tools/viewmath/build.mjs --check   only compare
 // Needs the Rust version in rust-toolchain.toml with its wasm32-unknown-unknown target:
 //   rustup target add wasm32-unknown-unknown --toolchain <version>
+// and wasm2js (binaryen, pinned in package.json here):
+//   npm ci --ignore-scripts --prefix tools/viewmath
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const OUT = path.join(ROOT, 'app/src/viewmath.wasm.ts');
 const version = /^channel *= *"(.+)"/m.exec(fs.readFileSync(path.join(ROOT, 'rust-toolchain.toml'), 'utf8'))[1];
 const which = (tool) => execFileSync('rustup', ['which', '--toolchain', version, tool], { encoding: 'utf8' }).trim();
 const target = path.join(process.env.CARGO_TARGET_DIR ?? path.join(ROOT, 'target'), 'viewmath');
@@ -42,14 +44,28 @@ if (WebAssembly.Module.imports(module).length || sections.has(ELEMENTS)) {
   process.exit(1);
 }
 
-const text = `// Made by tools/viewmath/build.mjs from viewmath/ (Rust ${version}). Don't edit it: change the Rust and run that again.\nexport const VIEWMATH =\n  "${bytes.toString('base64')}";\n`;
-if (process.argv.includes('--check')) {
-  if (fs.existsSync(OUT) && fs.readFileSync(OUT, 'utf8') === text) console.log(`viewmath: app/src/viewmath.wasm.ts is what viewmath/ builds (${bytes.length} bytes)`);
-  else {
-    console.error('viewmath: app/src/viewmath.wasm.ts is not what viewmath/ builds. Run: node tools/viewmath/build.mjs');
-    process.exit(1);
-  }
-} else {
-  fs.writeFileSync(OUT, text);
-  console.log(`viewmath: ${bytes.length} bytes (${names.filter((n) => !/^(memory|__)/.test(n)).join(', ')})`);
+const wasm2js = path.join(ROOT, 'tools/viewmath/node_modules/binaryen/bin/wasm2js');
+if (!fs.existsSync(wasm2js)) {
+  console.error('viewmath: wasm2js is not installed. Run: npm ci --ignore-scripts --prefix tools/viewmath');
+  process.exit(1);
 }
+const plainFile = path.join(target, 'viewmath.plain.js');
+execFileSync(process.execPath, [wasm2js, '-O2', path.join(target, TRIPLE, 'release/viewmath.wasm'), '-o', plainFile], { stdio: 'inherit' });
+
+const made = `// Made by tools/viewmath/build.mjs from viewmath/ (Rust ${version}). Don't edit it: change the Rust and run that again.\n`;
+const files = {
+  'app/src/viewmath.wasm.ts': `${made}export const VIEWMATH =\n  "${bytes.toString('base64')}";\n`,
+  'app/src/viewmath.plain.ts': `${made}/* eslint-disable */\n// @ts-nocheck\n${fs.readFileSync(plainFile, 'utf8').trim()}\n`,
+};
+const check = process.argv.includes('--check');
+let stale = 0;
+for (const [name, text] of Object.entries(files)) {
+  const at = path.join(ROOT, name);
+  if (!check) fs.writeFileSync(at, text);
+  else if (!fs.existsSync(at) || fs.readFileSync(at, 'utf8') !== text) {
+    console.error(`viewmath: ${name} is not what viewmath/ builds. Run: node tools/viewmath/build.mjs`);
+    stale++;
+  }
+}
+if (stale) process.exit(1);
+console.log(`viewmath: ${check ? 'up to date' : 'written'}, ${bytes.length} bytes of WebAssembly (${names.filter((n) => !/^(memory|__)/.test(n)).join(', ')})`);

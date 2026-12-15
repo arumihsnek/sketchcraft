@@ -16,10 +16,20 @@ interface Exports {
 
 let wasm: Exports | null = null;
 
-export async function loadViewMath(): Promise<void> {
-  if (wasm) return;
-  const bytes = Uint8Array.from(atob(VIEWMATH), (c) => c.charCodeAt(0));
-  wasm = (await WebAssembly.instantiate(bytes)).instance.exports as unknown as Exports;
+/** Start it. Where the web view blocks WebAssembly (macOS 10.15's doesn't know the policy word that allows it, #665), the
+ *  same module as plain JavaScript, made from the same Rust; `plain` asks for that one (the tests). */
+export async function loadViewMath(plain = false): Promise<void> {
+  if (wasm && !plain) return;
+  if (!plain) {
+    try {
+      const bytes = Uint8Array.from(atob(VIEWMATH), (c) => c.charCodeAt(0));
+      wasm = (await WebAssembly.instantiate(bytes)).instance.exports as unknown as Exports;
+      return;
+    } catch {
+      /* blocked, or no WebAssembly */
+    }
+  }
+  wasm = (await import("./viewmath.plain")) as unknown as Exports;
 }
 
 const PAGE = 65536;

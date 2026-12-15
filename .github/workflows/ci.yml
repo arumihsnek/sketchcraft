@@ -68,6 +68,7 @@ jobs:
       - name: The view's WebAssembly is built from viewmath/
         run: |
           rustup target add wasm32-unknown-unknown
+          npm ci --ignore-scripts --prefix tools/viewmath
           node tools/viewmath/build.mjs --check
       - name: App type check
         working-directory: app
