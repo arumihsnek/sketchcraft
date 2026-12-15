@@ -943,6 +943,9 @@ struct Root {
     materials: BTreeSet<String>,
 }
 
+/// Two faces this close in area (as a share) count as the same size when erasing the edge between them.
+const SAME_SIZE: f64 = 1e-4;
+
 impl Model {
     pub(crate) fn new_id(&mut self) -> Id {
         // never wraps (a wrapped id would overwrite something that is there): past the end the command fails and is undone
@@ -2487,7 +2490,7 @@ impl Model {
 
     /// Merge faces `a` and `b` into one when they lie flat together: the same plane, the same side out, the same group
     /// and the same visibility. Every side the two share leaves the outline; the edges themselves stay as lines, as in
-    /// SketchUp. The bigger face keeps its id, material and picture placement; per-corner data (texture coordinates,
+    /// SketchUp. The bigger face (the older, when they are the same size) keeps its id, material and picture placement; per-corner data (texture coordinates,
     /// vertex colours) carries over when both faces have it. Returns None, changing nothing, when the faces don't lie
     /// flat together or the merged outline isn't one face (it would pass a corner twice, or have two outlines).
     pub(crate) fn heal(&mut self, a: Id, b: Id, edge: (Id, Id)) -> Option<Healed> {
@@ -2537,7 +2540,9 @@ impl Model {
         if outers.len() != 1 {
             return None;
         }
-        let (keep, gone) = if self.face_area(a) >= self.face_area(b) { (a, b) } else { (b, a) };
+        // of two the same size (the last digits are rounding), the older one: a script has to be able to tell which is left
+        let (old, new) = (a.min(b), a.max(b));
+        let (keep, gone) = if self.face_area(new) > self.face_area(old) * (1.0 + SAME_SIZE) { (new, old) } else { (old, new) };
         let old = self.faces.remove(&gone)?;
         let gone_sides = old.loops().flat_map(|l| pairs(l)).map(|(x, y)| (x.min(y), x.max(y))).collect();
         let kept = self.faces[&keep].clone();

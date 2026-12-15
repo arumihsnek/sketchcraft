@@ -41,7 +41,7 @@ with your answers (nothing is applied until the run that finishes).
 | Geometry | `Geom::Point3d`, `Geom::Vector3d` (dot, cross, normalize, angle…), `Geom::Transformation` (translation, rotation, scaling, combined, inverse), `Geom::BoundingBox`, arrays as points, `X_AXIS`, `Y_AXIS`, `Z_AXIS`, `ORIGIN` |
 | Model | `Sketchup.active_model`: `entities`, `active_entities`, `selection` (what you selected), `materials`, `definitions`, `layers`/`tags`, `start_operation`/`commit_operation` |
 | Entities | `add_face` (points or edges), `add_line`, `add_edges`, `add_curve`, `add_circle`, `add_ngon`, `add_arc`, `add_group`, `add_instance`, `add_cpoint`, `add_cline`, `add_text`, `add_dimension_linear`, `erase_entities`, `clear!`, `each` |
-| Faces and edges | `pushpull`, `reverse!`, `normal`, `area`, `vertices`, `edges`, `plane`, `material=`, `erase!`; edge `length`, `start`, `end`, `soft=`/`smooth=` |
+| Faces and edges | `pushpull`, `reverse!`, `normal`, `area`, `vertices`, `edges`, `plane`, `material=`, `erase!` (also on what was already in the model); edge `length`, `start`, `end`, `faces`, `erase!`, `soft=`/`smooth=` |
 | Groups and components | `entities`, `name=`, `transform!`/`move!`, `material=`, `layer=`, `hidden=`, `explode`, `to_component`, `locked=`; `definitions.add` with `add_instance` copies |
 | Materials | `materials.add`, `color=` (a `Sketchup::Color`, `[r, g, b]`, `"#rrggbb"` or a color name), `alpha=` |
 | UI | `UI.menu(...).add_item` (and submenus), `UI::Command`, `UI::Toolbar`, `UI.messagebox`, `UI.inputbox` (with lists) |

@@ -7,6 +7,23 @@ use super::*;
 const MAX_SCENES_UNTRUSTED: usize = 500;
 const MAX_SCENE_IDS_UNTRUSTED: usize = 20_000;
 
+/// A group in `info`: its id and name, and what is out of the ordinary about it (the group around it, its tag, hidden, locked).
+fn group_info(id: Id, g: &crate::model::Group) -> Value {
+    let mut o = json!({"id": id, "name": g.name});
+    if let Some(p) = g.parent {
+        o["parent"] = json!(p);
+    }
+    if let Some(t) = &g.tag {
+        o["tag"] = json!(t);
+    }
+    for (k, on) in [("hidden", g.hidden), ("locked", g.locked)] {
+        if on {
+            o[k] = json!(true);
+        }
+    }
+    o
+}
+
 impl Engine {
     pub(super) fn run_annotate(&mut self, cmd: Command) -> Result<Value> {
         // the laid-out view is the session's, not the model's (and always of the whole model, never inside `edit`)
@@ -211,7 +228,7 @@ impl Engine {
                     "vertices": m.vertices.len(),
                     "edges": m.edges.len(),
                     "faces": m.faces.len(),
-                    "groups": m.groups.iter().map(|(id, g)| json!({"id": id, "name": g.name, "parent": g.parent})).collect::<Vec<_>>(),
+                    "groups": m.groups.iter().map(|(id, g)| group_info(*id, g)).collect::<Vec<_>>(),
                     "materials": m.materials.keys().collect::<Vec<_>>(),
                     "active_group": m.active_group,
                     "editing": ctx,

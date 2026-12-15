@@ -32,7 +32,7 @@ const until = async (f, ms = 15000) => {
 
 await p.goto(PAGE);
 await p.waitForSelector('.viewport canvas');
-for (const f of ['box_tool', 'bezier_tool']) {
+for (const f of ['box_tool', 'bezier_tool', 'edge_tools', 'edge_lib']) {
   const r = await X({ cmd: 'install_plugin', data: fs.readFileSync(path.join(ROOT, `tools/ruby-tests/ext/${f}.rb`)).toString('base64'), name: `${f}.rb`, replace: true });
   check(r.ok, `install ${f}.rb`);
 }
@@ -135,8 +135,20 @@ await shot('curve');
 // picking another tool puts it down
 await p.keyboard.press('l');
 check(await until(async () => !/Bezier/.test(await coach())), 'picking Line puts it down');
+// an extension that edits what is there, with its helpers in another extension
+await p.keyboard.press('Escape');
+await X({ cmd: 'new' });
+await X({ cmd: 'rect', from: [0, 0, 0], to: [2, 2, 0] });
+await X({ cmd: 'line', points: [[1, 0, 0], [1, 2, 0]] });
+await camera();
+await start('Merge flat faces');
+check(await until(async () => (await X({ cmd: 'faces' })).faces.length === 1), 'Merge flat faces made the two halves one');
+await shot('merged');
+await p.keyboard.press('Escape');
+await p.keyboard.press(process.platform === 'darwin' ? 'Meta+z' : 'Control+z');
+check(await until(async () => (await X({ cmd: 'faces' })).faces.length === 2), 'and Undo splits it again in one step');
 check(!problems.length, `no errors on the page ${problems.slice(0, 2)}`);
-for (const id of ['box-tool', 'bezier-tool']) await X({ cmd: 'remove_plugin', id });
+for (const id of ['box-tool', 'bezier-tool', 'edge-tools', 'edge-lib']) await X({ cmd: 'remove_plugin', id });
 await b.close();
 console.log(failed ? `\n${failed} failed` : '\nall passed');
 process.exit(failed ? 1 : 0);
