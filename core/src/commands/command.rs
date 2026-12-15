@@ -1192,6 +1192,45 @@ pub enum Command {
         #[serde(default = "cloud_budget")]
         max_points: usize,
     },
+    /// A scan of a thing (a textured mesh, .obj) made into something to edit: squared up and stood on the ground, then
+    /// `clean` flat faces that follow it (a group) and / or its `points` (a cloud to trace). `up`: which way of the file's is up;
+    /// `turn`: quarter turns about the upright; `size`: one real length, along the width (x), depth (y) or height (z); `detail`: the
+    /// smallest step kept, as a share of its largest side. Without a `path`: the scan `photo_scan` made. Replies {size, covers (how much of
+    /// the scan the faces follow, 0 to 1), group, faces, cloud, points}.
+    ImportScan {
+        #[serde(default)]
+        path: Option<String>,
+        #[serde(default = "y_up")]
+        up: String,
+        #[serde(default)]
+        turn: u8,
+        #[serde(default)]
+        size: Option<ScanSize>,
+        #[serde(default = "yes")]
+        clean: bool,
+        #[serde(default = "yes")]
+        points: bool,
+        #[serde(default = "scan_detail")]
+        detail: f64,
+        #[serde(default)]
+        name: Option<String>,
+    },
+    /// Whether this computer can make photos into a scan: {can, missing: "system" | "helper" | "mac"}, and with a `folder`
+    /// how many `photos` are in it.
+    PhotoScanInfo {
+        #[serde(default)]
+        folder: Option<String>,
+    },
+    /// Make the photos in a folder (taken all the way round a thing) into a scan, on this computer. `detail`: preview,
+    /// reduced (default) or medium. `photo_scan_status` follows it; `import_scan` brings it in. The person's own command.
+    PhotoScan {
+        folder: String,
+        #[serde(default)]
+        detail: Option<String>,
+    },
+    /// How the scan is going: {running, progress (0 to 1), seconds, photos, skipped}, then {scan: true} or {error}.
+    PhotoScanStatus,
+    PhotoScanStop,
     /// A cloud's points for showing: base64 little-endian f32 x, y, z and
     /// u8 r, g, b (empty when uncolored), at most `max` points.
     CloudData {
@@ -2928,6 +2967,10 @@ fn one() -> f64 {
     1.0
 }
 
+fn scan_detail() -> f64 {
+    0.02
+}
+
 fn y_up() -> String {
     "y".into()
 }
@@ -3054,6 +3097,19 @@ pub struct PhotoLine {
     pub line: [f64; 4],
     #[serde(default)]
     pub face: PhotoFace,
+}
+
+/// One real length of a scanned thing.
+#[derive(Clone, Copy, Debug, Deserialize)]
+pub struct ScanSize {
+    #[serde(deserialize_with = "axis_xyz")]
+    pub along: u8,
+    pub length: f64,
+}
+
+fn axis_xyz<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<u8, D::Error> {
+    let s = String::deserialize(d)?;
+    "xyz".find(s.as_str()).filter(|_| s.len() == 1).map(|i| i as u8).ok_or_else(|| serde::de::Error::custom("along must be x (width), y (depth) or z (height)"))
 }
 
 /// A line on a photo whose real length is known, in metres.

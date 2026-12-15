@@ -86,6 +86,7 @@ const SUITES = [
   ['strip-steady', 'tools/ui-tests/strip-steady.mjs', 120],
   ['copy-along-path', 'tools/ui-tests/copy-along-path.mjs', 300],
   ['animation', 'tools/ui-tests/animation.mjs', 300],
+  ['photo-scan', 'tools/ui-tests/photo-scan.mjs', 300],
   ['photo-measure', 'tools/ui-tests/photo-measure.mjs', 300],
   ['camera-keys', 'tools/ui-tests/camera-keys.mjs', 300],
   ['render-video', 'tools/ui-tests/render-video.mjs', 420],
@@ -170,6 +171,7 @@ const env = {
   HOME: path.join(scratch, 'home'),
   XDG_CACHE_HOME: path.join(scratch, 'cache'),
   SKETCHCRAFT_DOC: path.join(scratch, 'live.sketchcraft'),
+  SKETCHCRAFT_PHOTOSCAN: path.join(ROOT, 'tools/photoscan/pretend.mjs'), // photos into a scan, without a Mac or the minutes it takes
   // the downloads' plugin.json "requires" the coming release (Play mode's game needs 0.3.18); the source tree's version moves at the release
   SKETCHCRAFT_APP_VERSION: process.env.SKETCHCRAFT_APP_VERSION ?? '0.3.20',
   // a folder standing in for trysketchcraft.com/warehouse/ (never the network)

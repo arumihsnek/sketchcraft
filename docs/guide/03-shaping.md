@@ -306,4 +306,26 @@ blue), and the **top or floor** (red and green). Something that stands out from 
 With the lines placed to within a pixel, sizes are usually within one or two percent. Wide-angle photos that bend straight
 edges are less exact.
 
+## Photo scan
+
+![Photo scan](../demos/photo-scan.gif)
+
+Photograph a piece of furniture from every side and SketchCraft makes it into a model, on your own computer: nothing is
+uploaded, and there is no account. In **Previz**, choose **Views › Photo scan…**.
+
+1. Walk round the thing and take 40 photos or more: some from low down, some level with it and some from above. Each photo
+   should show much of what the one before showed. Matte things work best. Shiny, plain white and see-through ones don't.
+2. Put the photos in a folder of their own, choose it, and press **Make the scan**. It takes a few minutes, and the very first
+   one a few minutes more. You can go on modeling meanwhile.
+3. Photos don't say how big a thing is. Measure one side with a tape and type it.
+4. **Tip over** and **Turn** stand it the right way.
+5. Choose what to bring in: the **points** (the scan itself, in color, to trace and snap to), the **flat faces** (a clean model
+   to push, pull and measure), or both.
+
+The flat faces suit things with straight sides at right angles: chests, cabinets, shelves, tables. Small steps show only if the
+scan shows them, so narrow gaps between drawers are usually yours to draw, over the points. Round things are better traced.
+
+Making a scan from photos needs a Mac with macOS 13 or newer for now. On Windows and Linux (or if you used a scanning app on your
+phone), press **Open a scan (.obj)…** and go on from step 3.
+
 Next: [Organizing](04-organizing.md)

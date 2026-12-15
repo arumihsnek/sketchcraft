@@ -87,6 +87,8 @@ pub mod rectpoly;
 pub mod room;
 pub mod sandbox;
 pub mod safety;
+pub mod photoscan;
+pub mod scanfit;
 pub mod scene;
 pub mod parts_layout;
 pub mod cnc;
