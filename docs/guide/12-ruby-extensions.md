@@ -26,10 +26,10 @@ Tested with SketchCraft 0.3.10 plus the work for #37. Versions are the ones test
 | # | Extension | Version tested | Status | Notes |
 | --- | --- | --- | --- | --- |
 | 1 | **CleanUp³** (Thomas Thomassen; MIT, source on GitHub) | 3.4.6 | **doesn't load** | It needs **TT_Lib²** (a separate extension of Thomas's) first, and we could not get TT_Lib²'s source to test with. Past that, its jobs (merge coplanar faces, erase stray edges and hidden geometry, repair split edges) need to change edges of what is already in the model; SketchCraft's engine edits faces, not individual edges, so those can't run yet. |
-| 2 | **Solid Inspector²** (Thomas Thomassen; MIT, source on GitHub) | 2.5.2 | **works** (checked) | Loads with its bootstrap, error reporter and settings; registers its menu item and toolbar; clicking a group or component inspects it, and a cube with its top missing is reported as a hole / surface border, through its panel's `list_errors` call. Not working yet: the panel isn't shown in the app (its HTML and calls are recorded), the red legends and the camera zoom are drawn to a view that draws nothing, and "fix" buttons that edit single edges. |
+| 2 | **Solid Inspector²** (Thomas Thomassen; MIT, source on GitHub) | 2.5.2 | **works** (checked) | Loads with its bootstrap, error reporter and settings; registers its menu item and toolbar; clicking a group or component inspects it, and a cube with its top missing is reported as a hole / surface border, through its panel's `list_errors` call. Not working yet: the panel isn't shown in the app (its HTML and calls are recorded), its labels' text, and "fix" buttons that edit single edges. |
 | 3 | **Bezier Spline** (Fredo6) | — | **calls covered** | Fredo6's extensions ship encrypted (`.rbe`) with a shared library (LibFredo6); we can't read them, so the real one is expected not to load. The fixture is a click-to-add-control-points tool with a segment count in the VCB and Return to finish, drawing the curve with `add_curve`. |
 | 4 | **s4u Make Face** (Sketchup4u) | — | **calls covered** | Paid after a trial (SketchUp's own list prices it), so it isn't tested. The fixture reads the faces of the model, builds a face from its outline in a group, and sweeps a profile along an outline with Follow Me. |
-| 5 | **Add Height from Datum** (SketchUcation) | — | **calls covered** | The download needs a SketchUcation login, so it isn't tested. The fixture keeps a datum as a model attribute, takes it from an input box, and labels a clicked point with `add_text`. A datum set in one run is not kept for the next yet. |
+| 5 | **Add Height from Datum** (SketchUcation) | — | **calls covered** | The download needs a SketchUcation login, so it isn't tested. The fixture keeps a datum as a model attribute, takes it from an input box, and labels a clicked point with `add_text`. The datum is kept in the model. |
 | 6 | FredoScale (Fredo6) | — | not tested yet | Encrypted like Bezier Spline; expected not to load. |
 | 7 | Round Corner (Fredo6) | — | not tested yet | As above. |
 | 8 | JointPushPull Interactive (Fredo6) | — | not tested yet | As above. |
@@ -78,7 +78,13 @@ Added for this work, on top of what the [Ruby guide](../dev/sketchup-ruby.md) li
 - **Follow Me** (`face.followme(edges or points)`) and **textures** (`material.texture = [data_url, width, height]`).
 - A few library pieces extensions lean on: `JSON`, `String#unpack`, `Array#pack`, `Set` operations, `Sketchup.read_default`.
 
-What is **not** there yet: the app doesn't show panels or feed a Ruby tool the mouse (the tests and the API do), so
-a Ruby tool started from the menu activates and ends in the same moment; scripts can't read image or other files, so
-textures come as `data:` URLs; edges of existing geometry can't be erased or edited; model attributes and
-`write_default` values aren't kept between runs; `Sketchup::Overlay` and `view.draw` output.
+- **Tools run in the app**: pick the extension's command and its tool stays in hand. It gets the mouse, double-clicks,
+  Shift/Ctrl/Alt, the arrow keys, Enter and what you type in the Measurements box; its status text is the hint, and the
+  lines it draws show in the model (a filled shape shows as its outline; text it draws doesn't show). Each click is one
+  undo step. Esc goes to the tool first (start over), and again to put it down. A form it opens in the middle of a click
+  works too.
+- **What an extension remembers**: attributes on the model are saved in the file, `write_default` values on this computer.
+
+What is **not** there yet: the app doesn't show panels (`UI::HtmlDialog`); scripts can't read image or other files, so
+textures come as `data:` URLs; edges of existing geometry can't be erased or edited; `Sketchup::Overlay`; attributes on
+faces, edges and groups aren't saved.

@@ -55,14 +55,18 @@ record-and-replay, an interactive tool is driven by **events**: `runRuby(plugin,
 script, runs the menu item, delivers each event (`mouse_move`, `lbutton_down`, `user_text`, `return`, `selection`,
 `dialog`, `tick`...), ends the tool and returns the journal, the dialogs it opened (their HTML and the scripts it
 sent) and the status text. `model` comes from the engine's `faces` command with `outlines: true` plus `info`.
+In the app the sandbox stays while a tool is in use (`openRuby` in `app/src/ruby.ts`) and `app/src/rubytool.ts` sends it
+each event as it happens, replays what it recorded (one undo step per event), reads the model again when it has changed,
+and shows what it draws. `UI.inputbox` wants its answer on the spot, which a sandbox can't wait for: when a tool opens a
+form, the script is started again and played back everything so far, with the answer ready.
 What each piece does, and which real extensions run, is in
 [SketchUp extensions: what runs](../guide/12-ruby-extensions.md).
 
 ## What isn't (yet)
 
-The app doesn't feed a Ruby tool the mouse or show its panels (tests and the API do), reading anything of the model
+The app doesn't show panels (tests and the API do), reading anything of the model
 beyond faces and groups (edges alone, components' definitions, materials, tags), erasing or editing existing edges,
-state kept between runs, files, `Sketchup::Overlay`, and Ruby's `eval` of strings.
+attributes on entities kept between runs, files, `Sketchup::Overlay`, and Ruby's `eval` of strings.
 SketchCraft's own [plugins](../PLUGINS.md) can do mouse tools and forms today.
 
 ## Testing

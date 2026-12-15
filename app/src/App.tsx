@@ -2316,7 +2316,13 @@ function ModelingApp() {
           onMouseHint={() => setMouseHint(true)}
           pluginTool={
             tool === "plugin" && pluginTool
-              ? { ...pluginTool, move: (at) => toolSession.current?.move(at), click: (at) => toolSession.current?.click(at) }
+              ? {
+                  ...pluginTool,
+                  move: (at, v) => toolSession.current?.move(at, v),
+                  click: (at, v) => toolSession.current?.click(at, v),
+                  up: (at, v) => toolSession.current?.up?.(at, v),
+                  typed: toolSession.current?.typed ? (text) => toolSession.current?.typed?.(text) : undefined,
+                }
               : null
           }
         />

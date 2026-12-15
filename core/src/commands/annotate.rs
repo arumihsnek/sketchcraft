@@ -211,7 +211,7 @@ impl Engine {
                     "vertices": m.vertices.len(),
                     "edges": m.edges.len(),
                     "faces": m.faces.len(),
-                    "groups": m.groups.iter().map(|(id, g)| json!({"id": id, "name": g.name})).collect::<Vec<_>>(),
+                    "groups": m.groups.iter().map(|(id, g)| json!({"id": id, "name": g.name, "parent": g.parent})).collect::<Vec<_>>(),
                     "materials": m.materials.keys().collect::<Vec<_>>(),
                     "active_group": m.active_group,
                     "editing": ctx,

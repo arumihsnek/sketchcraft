@@ -72,6 +72,7 @@ import { contextEventAction, isMenuKey, isRightClick } from "./viewport/rightcli
 import { isMac, isTypingTarget } from "./keymap";
 import { paintCommand, paintReach } from "./paintmods";
 import { DEFAULT_VPAINT, effectiveRadius, extendStroke, ringPoints, sceneDiagonal, stepRadius, strokeCommand } from "./vertexpaint";
+import type { ToolView } from "./pluginhost";
 import type { Tool, BuildSettings, FaceStyle, Backdrop, Styles, Cam, ViewportApi, PluginPoint, Props, Op, LabelSpec, Last, WallPlan, RoomPreview, RoomRow, TPaintRun } from "./viewport/types";
 import { stairRailingFields } from "./assemblies";
 import { newWheelMemory, wheelKind } from "./viewport/wheel";
@@ -279,6 +280,8 @@ export default function Viewport(props: Props) {
     /** a paste waiting for the Move tool: these ids, held on the cursor as a copy */
     pendingGrab?: number[] | null;
     /** Tools › Solid Tools: waiting for clicks on two solids (the first one picked cuts, for Subtract and Trim) */
+    /** the left button went down with a plugin tool: its release goes there too */
+    pluginDown?: boolean;
     solidPick?: { op: string; label: string; first: number | null } | null;
     press: { x: number; y: number; fresh: boolean } | null;
     labels: LabelSpec[];
@@ -2443,6 +2446,15 @@ export default function Viewport(props: Props) {
     return { point: arr(sn.p) as [number, number, number], snap: sn.kind, face: sn.face?.id ?? null, normal: arr(sn.normal) as [number, number, number], shift: e.shiftKey, alt: e.altKey };
   }
 
+  /** The camera and the pointer, for a plugin tool written for SketchUp. */
+  function pluginView(e: { clientX: number; clientY: number }): ToolView {
+    const T = t.current!;
+    const cam = T.camera;
+    const r = T.renderer.domElement.getBoundingClientRect();
+    const flat = cam === T.ortho ? (T.ortho.top - T.ortho.bottom) / T.ortho.zoom : null;
+    return { eye: arr(cam.position), target: arr(T.controls.target), up: [0, 1, 2].map((i) => cam.matrixWorld.elements[4 + i]), fov: T.persp.fov, height: flat, w: r.width, h: r.height, x: e.clientX - r.left, y: e.clientY - r.top };
+  }
+
   /** Lines a plugin tool asked to show, one draw per colour (the accent unless it named one). */
   function drawPluginPreview(segs: PreviewLine[]) {
     const T = t.current;
@@ -3102,6 +3114,8 @@ export default function Viewport(props: Props) {
     const lens = parseLengths(s, units);
     const sized = /[a-z'"]/i.test(s); // a size with its unit ("2m"), which for Scale is not a factor
     const L = live.current;
+    // a tool written for SketchUp reads what was typed itself
+    if (L.tool === "plugin" && L.pluginTool?.typed) return L.pluginTool.typed(s);
 
     // "[x, y, z]": to that point; "<x, y, z>": by that much (SketchUp), for Move and Line
     const coord = /^([[<])\s*(.*?)\s*([\]>])$/.exec(s);
@@ -4734,7 +4748,8 @@ export default function Viewport(props: Props) {
         if (P.anchor) T0().preview.add(polyline([V(P.anchor), sn.p], axisColor(sn)));
         showSnap(sn);
         if (P.anchor) L.onMeasure(tl("vp.m.length"), fmt(sn.p.distanceTo(V(P.anchor))));
-        P.move(pluginPoint(sn, e));
+        if (P.measure) L.onMeasure(P.measure.label || tl("vp.m.length"), P.measure.value);
+        P.move(pluginPoint(sn, e), pluginView(e));
         return;
       }
 
@@ -5478,7 +5493,8 @@ export default function Viewport(props: Props) {
       if (!L.pluginTool) return;
       const P = L.pluginTool;
       const sn = infer(E, e, { anchor: P.anchor ? V(P.anchor) : null, lock: st.current.lock });
-      P.click(pluginPoint(sn, e));
+      st.current.pluginDown = true;
+      P.click(pluginPoint(sn, e), pluginView(e));
       return;
     };
     const downPlace = async ({ e, L, E }: DownArgs) => {
@@ -5722,6 +5738,12 @@ export default function Viewport(props: Props) {
       }
       if (cageEd.current && e.button === 0 && (await cageEd.current.pointerUp(e))) return;
       if (e.button === 2) return void finishRight(e);
+      if (st.current.pluginDown && e.button === 0) {
+        st.current.pluginDown = false;
+        const P = L.tool === "plugin" ? L.pluginTool : null;
+        if (P?.up) P.up(pluginPoint(infer(env(), e, { anchor: P.anchor ? V(P.anchor) : null, lock: st.current.lock }), e), pluginView(e));
+        return;
+      }
       const op = st.current.op;
       const press = st.current.press;
       st.current.press = null;
@@ -5954,7 +5976,7 @@ export default function Viewport(props: Props) {
         if (st.current.op) cancel();
         else if (pickedDimension() != null) pickDimension(null);
         else if (pickedGuide() != null) pickGuide(null);
-        else if (live.current.tool === "place" || live.current.tool === "door" || live.current.tool === "window") live.current.setTool("select");
+        else if (live.current.tool === "place" || live.current.tool === "door" || live.current.tool === "window" || live.current.tool === "plugin") live.current.setTool("select");
         else if (selIds(live.current.sel).length) live.current.setSel(EMPTY); // inside a group, the first Esc only clears the pick
         else if (live.current.scene?.editing != null || live.current.scene?.activeGroup != null) live.current.run({ cmd: "close" });
         return;
