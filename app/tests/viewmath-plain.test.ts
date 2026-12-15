@@ -1,10 +1,33 @@
 // The plain JavaScript copy of the view's maths (for a web view that blocks WebAssembly) gives the same answers
 import { afterAll, describe, expect, it, vi } from "vitest";
+import { OrthographicCamera } from "three";
+import type { Scene } from "../src/engine";
+import { forgetRecent, guideAt, infer, type InferEnv } from "../src/inference";
 import { loadViewMath, openingSpot, splinePoints, type P3 } from "../src/viewmath";
 
 const pts: P3[] = [[0, 0, 0], [4, 3, 0], [8, 0, 1], [9.5, -2.25, 3]];
 const wall: P3[] = [[0, -0.1, 0], [6, -0.1, 0], [6, -0.1, 2.7], [0, -0.1, 2.7]];
+/** A cursor going over a small scene, from above: what it snaps to at each place. */
+function snaps() {
+  const camera = new OrthographicCamera(-4, 4, 3, -3, 0.1, 100);
+  camera.position.set(0, 0, 10);
+  camera.updateMatrixWorld();
+  const circle = Array.from({ length: 12 }, (_, i) => [0, 1].map((k) => [Math.cos(((i + k) * Math.PI) / 6) - 2, Math.sin(((i + k) * Math.PI) / 6) - 1, 0]));
+  const scene = {
+    edges: new Float32Array([0.5, 0.5, 0, 3.5, 0.5, 0, 3.5, 0.5, 0, 3.5, 2.5, 0, ...circle.flat(2)]),
+    edgeList: circle.map(([a, b]) => ({ curve: 1, a, b })),
+    guides: [{ id: 7, p: [0, -2, 0], dir: [1, 0.5, 0] }, { id: 8, p: [-1, 2, 0], dir: null }],
+  } as unknown as Scene;
+  const env: InferEnv = { camera, rect: { left: 0, top: 0, width: 800, height: 600 } as DOMRect, scene, pick: () => null, groundZ: 0 };
+  forgetRecent();
+  return Array.from({ length: 600 }, (_, i) => {
+    const e = { clientX: (i * 37) % 800, clientY: (i * 53) % 600 };
+    const { p, label, along } = infer(env, e);
+    return [label, p.toArray(), along?.toArray(), guideAt(env, e)];
+  });
+}
 const answers = () => [
+  snaps(),
   splinePoints(pts, false, 12),
   splinePoints(pts, true, 7),
   // more than the memory it starts with
@@ -21,7 +44,9 @@ describe("the view's maths without WebAssembly", () => {
   afterAll(() => vi.unstubAllGlobals());
   it("is the same, to the last bit", async () => {
     const want = answers();
-    expect(want[2]).toHaveLength(59 * 256 + 1);
+    expect(want[3]).toHaveLength(59 * 256 + 1);
+    const labels = new Set((want[0] as unknown[][]).map((s) => s[0]));
+    for (const l of ["Endpoint", "On Edge", "On Guide", "From Point", "On Ground"]) expect(labels).toContain(l);
     await loadViewMath(true);
     expect(answers()).toEqual(want);
   });
