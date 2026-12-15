@@ -18,7 +18,7 @@ distances work as for one face.
 | --- | --- | --- |
 | Move | M | Option/Ctrl makes a copy; type `x5` after for five copies |
 | Rotate | Q | click the center, a start direction, then the angle (snaps to 15°) |
-| Scale | S | drag a handle; type `2` for twice the size |
+| Scale | S | drag a handle: corners keep the proportions, the others stretch one or two ways. **Shift** keeps the proportions, **Option/Ctrl** scales about the middle; type `2` for twice the size, or `2m` for that size |
 | Offset | F | a face's outline, moved in or out |
 | Follow Me | J | sweep (extrude) a shape along a path: trim, cornices, gutters, pipes (see below) |
 

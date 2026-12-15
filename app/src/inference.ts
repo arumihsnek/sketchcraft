@@ -168,6 +168,35 @@ function screen(env: InferEnv, p: THREE.Vector3) {
   return { x: (q.x * 0.5 + 0.5) * env.rect.width, y: (-q.y * 0.5 + 0.5) * env.rect.height, behind: q.z > 1 };
 }
 
+/** Quick tests, in plain numbers, that a point or an edge may be within `r` pixels of the cursor. They only ever rule out
+ *  what is further away than that: what passes is still measured properly. */
+export function nearCursor(env: { camera: THREE.Camera; rect: { width: number; height: number } }, mx: number, my: number) {
+  const m = new THREE.Matrix4().multiplyMatrices(env.camera.projectionMatrix, env.camera.matrixWorldInverse).elements;
+  const { width, height } = env.rect;
+  const w = (x: number, y: number, z: number) => m[3] * x + m[7] * y + m[11] * z + m[15];
+  // how far right of and below the cursor, in pixels
+  const dx = (x: number, y: number, z: number, d: number) => (((m[0] * x + m[4] * y + m[8] * z + m[12]) / d) * 0.5 + 0.5) * width - mx;
+  const dy = (x: number, y: number, z: number, d: number) => (((m[1] * x + m[5] * y + m[9] * z + m[13]) / d) * -0.5 + 0.5) * height - my;
+  const SLACK = 0.5; // rounding
+  return {
+    point(x: number, y: number, z: number, r: number): boolean {
+      const d = w(x, y, z);
+      return d > 0 && Math.abs(dx(x, y, z, d)) < r + SLACK && Math.abs(dy(x, y, z, d)) < r + SLACK;
+    },
+    segment(e: ArrayLike<number>, i: number, r: number): boolean {
+      const da = w(e[i], e[i + 1], e[i + 2]);
+      const db = w(e[i + 3], e[i + 4], e[i + 5]);
+      if (da <= 0 && db <= 0) return false;
+      if (da <= 0 || db <= 0) return true; // runs past the camera: where it is on screen isn't between its ends
+      const far = r + SLACK;
+      const xa = dx(e[i], e[i + 1], e[i + 2], da), xb = dx(e[i + 3], e[i + 4], e[i + 5], db);
+      if ((xa > far && xb > far) || (xa < -far && xb < -far)) return false;
+      const ya = dy(e[i], e[i + 1], e[i + 2], da), yb = dy(e[i + 3], e[i + 4], e[i + 5], db);
+      return !((ya > far && yb > far) || (ya < -far && yb < -far));
+    },
+  };
+}
+
 export function rayFrom(env: { camera: THREE.Camera; rect: DOMRect }, e: { clientX: number; clientY: number }): THREE.Ray {
   const ndc = new THREE.Vector2(((e.clientX - env.rect.left) / env.rect.width) * 2 - 1, -((e.clientY - env.rect.top) / env.rect.height) * 2 + 1);
   const rc = new THREE.Raycaster();
@@ -229,17 +258,19 @@ export function infer(env: InferEnv, e: { clientX: number; clientY: number }, op
     if (d < radius && (!best || d < best.d)) best = { p: q, d, kind, label };
   };
   const segs = s.edges;
+  // most of a big model is nowhere near the cursor: that is told from the numbers alone, before anything is made for a
+  // point or an edge (this runs over every edge at every move of the pointer)
+  const near = nearCursor(env, mx, my);
   for (let i = 0; i < segs.length; i += 6) {
-    const a = new THREE.Vector3(segs[i], segs[i + 1], segs[i + 2]);
-    const b = new THREE.Vector3(segs[i + 3], segs[i + 4], segs[i + 5]);
-    consider(a, "endpoint", "Endpoint", 12);
-    consider(b, "endpoint", "Endpoint", 12);
+    if (near.point(segs[i], segs[i + 1], segs[i + 2], 12)) consider(new THREE.Vector3(segs[i], segs[i + 1], segs[i + 2]), "endpoint", "Endpoint", 12);
+    if (near.point(segs[i + 3], segs[i + 4], segs[i + 5], 12)) consider(new THREE.Vector3(segs[i + 3], segs[i + 4], segs[i + 5]), "endpoint", "Endpoint", 12);
   }
   // the centers of arcs and circles, and the model's origin
   if (!best) for (const c of curveCenters(s)) consider(c, "center", "Center", 12);
   if (!best) consider(s.axes ? V(s.axes[0]) : new THREE.Vector3(), "origin", "Origin", 12);
   if (!best) {
     for (let i = 0; i < segs.length; i += 6) {
+      if (!near.point((segs[i] + segs[i + 3]) / 2, (segs[i + 1] + segs[i + 4]) / 2, (segs[i + 2] + segs[i + 5]) / 2, 10)) continue;
       const a = new THREE.Vector3(segs[i], segs[i + 1], segs[i + 2]);
       const b = new THREE.Vector3(segs[i + 3], segs[i + 4], segs[i + 5]);
       consider(a.add(b).multiplyScalar(0.5), "midpoint", "Midpoint", 10);
@@ -364,7 +395,7 @@ export function infer(env: InferEnv, e: { clientX: number; clientY: number }, op
     if (d < 7 && (!line || d < line.d)) line = { p: q, d, along: dir.normalize(), label, kind, a, b };
   };
   for (let i = 0; i < segs.length; i += 6) {
-    onSeg(new THREE.Vector3(segs[i], segs[i + 1], segs[i + 2]), new THREE.Vector3(segs[i + 3], segs[i + 4], segs[i + 5]), "On Edge", "on-edge", false);
+    if (near.segment(segs, i, 7)) onSeg(new THREE.Vector3(segs[i], segs[i + 1], segs[i + 2]), new THREE.Vector3(segs[i + 3], segs[i + 4], segs[i + 5]), "On Edge", "on-edge", false);
   }
   for (const g of s.guides) if (g.dir) onSeg(V(g.p), V(g.p).add(V(g.dir)), "On Guide", "on-guide", true);
   // the drawing axes themselves (as drawn: 300 m out from the origin), when no edge or guide is nearer

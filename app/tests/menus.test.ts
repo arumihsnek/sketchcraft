@@ -16,6 +16,7 @@ function stub(over: Partial<MenuCtx> = {}): { ctx: MenuCtx; calls: string[] } {
     });
   const group = (name: string) => rec(name) as never;
   const ctx = {
+    dimensionPicked: false,
     selection: { total: 2, faces: 1, edges: 0, groups: 1, instances: 1 },
     canPaste: true,
     editing: true,

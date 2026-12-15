@@ -3,6 +3,7 @@ import type * as THREE from "three";
 import type { RemoteView } from "./presence";
 import type { FaceInfo, Reply, Scene, Vec3 } from "../engine";
 import type { PreviewLine } from "../pluginclean";
+import type { Axes3, Grip, Triple } from "../scalegrips";
 import type { Sel, SelMode } from "../selection";
 import type { VPaintSettings } from "../vertexpaint";
 import type { PaintTri, Painter, TPaintSettings } from "../texturepaint";
@@ -315,7 +316,8 @@ export type Op =
   | { t: "erase"; ids: number[]; marked: Set<number>; face: number | null; shift: boolean; soften: boolean }
   | { t: "move"; base: THREE.Vector3; ids: number[]; delta: THREE.Vector3; copy: boolean; vertex?: { far: THREE.Vector3[] } }
   | { t: "rotate"; center: THREE.Vector3; n: THREE.Vector3; ref: THREE.Vector3 | null; angle: number; ids: number[]; copy?: boolean }
-  | { t: "scale"; center: THREE.Vector3; start: THREE.Vector3; factor: number; ids: number[] }
+  /** Scale: the grip being pulled on the selection's box, what stays put (`center`), and the axes a typed factor goes to */
+  | { t: "scale"; grip: Grip; box: THREE.Box3; center: THREE.Vector3; factor: Triple; axes: Axes3; ids: number[] }
   | { t: "tape"; p0: THREE.Vector3; along: THREE.Vector3 | null; cur: THREE.Vector3 }
   /** Select's drag box. `before`: the selection before the press, when the press itself selected something (a drag
    *  from on top of a thing, a reference image say, is still a box, which then replaces that click: #597) */
@@ -344,7 +346,7 @@ export type Last =
   | { t: "push"; face: number; d: number }
   | { t: "move"; ids: number[]; by: THREE.Vector3; copy: boolean }
   | { t: "rotate"; ids: number[]; center: THREE.Vector3; n: THREE.Vector3; angle: number; /** a copy was turned: the originals it was made from */ src?: number[] }
-  | { t: "scale"; ids: number[]; center: THREE.Vector3; factor: number }
+  | { t: "scale"; ids: number[]; center: THREE.Vector3; axes: Axes3; /** the box's size before */ size: Triple }
   /** a Tape Measure reading (typing its real length then resizes the model) */
   | { t: "tape"; d: number }
   | null;

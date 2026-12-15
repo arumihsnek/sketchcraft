@@ -24,6 +24,8 @@ export interface MenuAction {
 /** everything the menus read from the app, and every handler they call */
 export interface MenuCtx {
   // the state the menus look at
+  /** a dimension is picked (Delete removes it) */
+  dimensionPicked: boolean;
   selection: { total: number; faces: number; edges: number; groups: number; instances: number };
   canPaste: boolean;
   /** inside a group or component that is open for editing */
@@ -193,7 +195,7 @@ export function buildMenuActions(c: MenuCtx): Record<string, MenuAction> {
   add("edit.copy", c.edit.copy, model && has);
   add("edit.paste", () => c.edit.paste(false), model && c.canPaste);
   add("edit.pasteinplace", () => c.edit.paste(true), model && c.canPaste);
-  add("edit.delete", c.edit.delete, model && has);
+  add("edit.delete", c.edit.delete, model && (has || c.dimensionPicked));
   add("edit.selectall", c.edit.selectAll, model);
   add("edit.selectnone", c.edit.selectNone, model && has);
   add("edit.growsel", () => c.edit.grow(false), model && (sel.faces > 0 || sel.edges > 0));
