@@ -21,6 +21,9 @@ interface Exports {
   snap_forget(all: number): void;
   snap_remembers(): number;
   marquee(given: number, crossing: number, xyz: number, corners: number, owners: number, n: number, marks: number, nMarks: number): void;
+  dabs(tris: number, nTris: number, dabs: number, nDabs: number, radius: number, hardness: number, w: number, h: number, out: number, room: number, reached: number): number;
+  smooth_room(n: number, f: number, c: number, levels: number): number;
+  smooth(points: number, n: number, sizes: number, f: number, corners: number, creased: number, c: number, levels: number, out: number): number;
   length_label(m: number, units: number, out: number): number;
   length_typed(text: number, n: number, units: number): number;
   lengths_typed(text: number, n: number, units: number, out: number, room: number): number;
@@ -374,4 +377,71 @@ export function marqueeTakes(matrix: ArrayLike<number>, rect: { left: number; ri
     }
   }
   return Array.from(marks, (m) => m === 1);
+}
+
+// ---- the Texture Paint brush (viewmath/src/brush.rs) ------------------------
+
+/** numbers a triangle takes: its corners in metres, then where each lands on the picture, in pixels */
+export const PAINT_TRI = 15;
+const TRIS_AT_A_TIME = 4096;
+const TEXELS_AT_A_TIME = 65536;
+
+/** The texels dabs reach on a `w` x `h` picture, each with its weight (0 to 1): `each(place in the picture, weight)`. With
+ *  `tris` (PAINT_TRI numbers each), dabs on the model and a radius in metres; with null, straight on the picture: texture
+ *  coordinates, and a radius in tiles of its width. */
+export function brushTexels(tris: Float64Array | null, dabs: readonly ArrayLike<number>[], radius: number, hardness: number, w: number, h: number, each: (at: number, weight: number) => void): void {
+  if (!wasm || !dabs.length || !(radius > 0)) return;
+  const texels = Math.max(TEXELS_AT_A_TIME, w);
+  const size = tris ? 3 : 2;
+  const nTris = tris ? tris.length / PAINT_TRI : 0;
+  const trisRoom = Math.min(nTris, TRIS_AT_A_TIME) * PAINT_TRI * 8;
+  const { base, f64 } = room(wasm, Math.ceil((16 + trisRoom + dabs.length * size * 8 + texels * 8) / POINT));
+  const trisAt = base + 16, dabsAt = trisAt + trisRoom, outAt = dabsAt + dabs.length * size * 8;
+  dabs.forEach((d, i) => {
+    for (let k = 0; k < size; k++) f64[dabsAt / 8 + i * size + k] = d[k];
+  });
+  const reached = new Int32Array(wasm.memory.buffer, base, 4);
+  const at = new Uint32Array(wasm.memory.buffer, outAt, texels * 2);
+  const weight = new Float32Array(wasm.memory.buffer, outAt, texels * 2);
+  for (let from = 0; from === 0 || from < nTris; from += TRIS_AT_A_TIME) {
+    const part = tris?.subarray(from * PAINT_TRI, (from + TRIS_AT_A_TIME) * PAINT_TRI);
+    if (tris && !part?.length) return;
+    if (part) f64.set(part, trisAt / 8);
+    reached.set([0, 0, -1, 0]);
+    while (!reached[3]) {
+      const n = wasm.dabs(trisAt, part ? part.length / PAINT_TRI : 0, dabsAt, dabs.length, radius, hardness, w, h, outAt, texels, base);
+      for (let i = 0; i < n; i++) each(at[i * 2], weight[i * 2 + 1]);
+    }
+  }
+}
+
+// ---- smoothing a cage (viewmath/src/smooth.rs) ------------------------------
+
+/** A cage smoothed `levels` times, as the engine builds it: triangles, two for each quad, nine numbers each, in the order
+ *  of the cage's faces. A face of k corners gives k quads, and four times as many for each level past the first.
+ *  `creased`: the point pairs of the edges that stay sharp. */
+export function smoothCage(points: readonly ArrayLike<number>[], faces: readonly (readonly number[])[], creased: readonly (readonly number[])[], levels: number): Float32Array<ArrayBuffer> {
+  const corners = faces.reduce((sum, f) => sum + f.length, 0);
+  if (!wasm || !corners || levels < 1) return new Float32Array();
+  const n = points.length;
+  const quads = corners * 4 ** (levels - 1);
+  const given = n * POINT + (faces.length + corners) * 4 + corners;
+  const outIn = Math.ceil(given / 8) * 8;
+  const { base, f64 } = room(wasm, Math.ceil((outIn + quads * 72 + wasm.smooth_room(n, faces.length, corners, levels)) / POINT));
+  put(f64, base, points);
+  const sizesAt = base + n * POINT, cornersAt = sizesAt + faces.length * 4, creasedAt = cornersAt + corners * 4, out = base + outIn;
+  const u32 = new Uint32Array(wasm.memory.buffer);
+  const sharp = new Set(creased.map(([a, b]) => Math.min(a, b) * n + Math.max(a, b)));
+  const marks = new Uint8Array(wasm.memory.buffer, creasedAt, corners);
+  let at = 0;
+  faces.forEach((f, i) => {
+    u32[sizesAt / 4 + i] = f.length;
+    f.forEach((a, k) => {
+      const b = f[(k + 1) % f.length];
+      marks[at] = sharp.has(Math.min(a, b) * n + Math.max(a, b)) ? 1 : 0;
+      u32[cornersAt / 4 + at++] = a;
+    });
+  });
+  const made = wasm.smooth(base, n, sizesAt, faces.length, cornersAt, creasedAt, corners, levels, out);
+  return new Float32Array(wasm.memory.buffer, out, made * 18).slice();
 }

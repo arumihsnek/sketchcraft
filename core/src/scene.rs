@@ -869,7 +869,7 @@ fn rest_of_scene(root: &Model, ctx: Option<u32>, m: &Model, t: glam::DMat4, text
         "environment": root.environment,
         "hdri": root.hdri.as_ref().map(|h| json!({"id": hdri_id(&h.data), "rotation": h.rotation, "strength": h.strength})),
         "photoPoints": root.photo_points,
-        "cages": root.cages.iter().filter(|(g, _)| root.groups.contains_key(g)).map(|(g, c)| (g.to_string(), c)).collect::<std::collections::BTreeMap<_, _>>(),
+        "cages": root.cages.iter().filter(|(g, _)| root.groups.contains_key(g)).map(|(g, c)| (g.to_string(), c.for_window())).collect::<std::collections::BTreeMap<_, _>>(),
         "photoEdges": root.photo_edges,
         "annotations": root.annotations,
         "units": root.units,

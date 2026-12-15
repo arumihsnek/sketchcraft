@@ -6,9 +6,11 @@
 //! code that words a panic needs WebAssembly features the web view of macOS 10.15 lacks (#665), and the build checks there
 //! is none of it.
 
+pub mod brush;
 pub mod curve;
 pub mod marquee;
 pub mod opening;
+pub mod smooth;
 pub mod snap;
 pub mod units;
 #[cfg(target_arch = "wasm32")]

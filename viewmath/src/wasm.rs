@@ -1,7 +1,9 @@
 //! What the window calls (app/src/viewmath.ts). The page owns the memory past `__heap_base`: it writes the numbers there,
 //! passes where they are, and reads the answer from the room it set aside. All numbers are f64, points three in a row.
 
+use crate::brush::{self, Disc, Painted, Tri};
 use crate::marquee::{Mark, Marquee};
+use crate::smooth;
 use crate::snap::{self, Ask, Edge, Guide, Hit, Plane, Ray, Recent, Scene, View};
 use crate::units::{self, Unit};
 use crate::{curve, opening};
@@ -330,4 +332,163 @@ pub unsafe extern "C" fn marquee(given: *const [f64; 20], crossing: u32, xyz: *c
     } else {
         it.look::<2>(std::slice::from_raw_parts(xyz.cast(), n), owners, marks);
     }
+}
+
+// ---- the Texture Paint brush ----
+
+/// A texel a dab reaches: its place in the picture (row by row from the top) and the weight.
+#[repr(C)]
+pub struct Texel {
+    at: u32,
+    weight: f32,
+}
+
+/// How far the dabs have got, when there was no room for all of them: to call again with.
+#[repr(C)]
+pub struct Reached {
+    tri: u32,
+    dab: u32,
+    /// the next row, or -1 to start at the dab's first
+    row: i32,
+    done: u32,
+}
+
+#[derive(Clone, Copy)]
+enum Dab<'a> {
+    Flat(Disc),
+    Model(&'a Tri, DVec3),
+}
+
+/// The texels that `n_dabs` dabs at `dabs` reach on a `w` x `h` picture, into `out` (room for `room`, at least `w`). With
+/// triangles: dabs on the model, three numbers each, and a radius in metres. With none (`n_tris` 0): straight on the
+/// picture, two numbers each, and a radius in tiles. How many texels it wrote; `reached` says whether there are more.
+///
+/// # Safety
+/// Each pointer holds as many as said, apart from each other.
+#[no_mangle]
+pub unsafe extern "C" fn dabs(tris: *const Tri, n_tris: usize, dabs: *const f64, n_dabs: usize, radius: f64, hardness: f64, w: u32, h: u32, out: *mut Texel, room: usize, reached: *mut Reached) -> usize {
+    let out = std::slice::from_raw_parts_mut(out, room);
+    let from = &mut *reached;
+    let mut k = 0;
+    // each row of a span; false: the next one may not fit
+    let mut walk = |from: &mut Reached, s: brush::Span, dab: Dab| {
+        let mut y = if from.row < 0 { s.y0 } else { from.row as i64 };
+        while y <= s.y1 {
+            if k + w as usize > room {
+                from.row = y as i32;
+                return false;
+            }
+            let put = |x: u32, weight: f64| {
+                if let Some(o) = out.get_mut(k) {
+                    *o = Texel { at: y as u32 * w + x, weight: weight as f32 };
+                    k += 1;
+                }
+            };
+            match dab {
+                Dab::Flat(d) => d.row(&s, y, hardness, put),
+                Dab::Model(t, q) => brush::dab_row(t, &s, y, q, radius, hardness, put),
+            }
+            y += 1;
+        }
+        from.row = -1;
+        true
+    };
+    if n_tris == 0 {
+        let dabs = std::slice::from_raw_parts(dabs as *const [f64; 2], n_dabs);
+        while let Some(uv) = dabs.get(from.dab as usize) {
+            let d = Disc::new(*uv, radius, w, h);
+            let s = d.span(w, h);
+            if !walk(from, s, Dab::Flat(d)) {
+                return k;
+            }
+            from.dab += 1;
+        }
+    } else {
+        let tris = std::slice::from_raw_parts(tris, n_tris);
+        let dabs = std::slice::from_raw_parts(dabs as *const DVec3, n_dabs);
+        while let Some(t) = tris.get(from.tri as usize) {
+            let mut near = Painted::new(t);
+            while let Some(&q) = dabs.get(from.dab as usize) {
+                let span = near.dab(q, radius).and_then(|(lo, hi)| brush::span(&t.px, w, h, lo, hi, brush::BLEED));
+                if let Some(s) = span {
+                    if !walk(from, s, Dab::Model(t, q)) {
+                        return k;
+                    }
+                }
+                from.dab += 1;
+            }
+            from.dab = 0;
+            from.tri += 1;
+        }
+    }
+    from.done = 1;
+    k
+}
+
+// ---- smoothing a cage ----
+
+/// Memory handed out from one place on, a piece after the other.
+struct Arena {
+    at: usize,
+}
+
+impl Arena {
+    /// Room for `n` of them, each a default.
+    ///
+    /// # Safety
+    /// The memory from here on is free, and there is enough of it.
+    unsafe fn take<'a, T: Copy + Default>(&mut self, n: usize) -> &'a mut [T] {
+        let at = self.at;
+        self.at = (at + n * size_of::<T>()).next_multiple_of(8);
+        for i in 0..n {
+            (at as *mut T).add(i).write(T::default());
+        }
+        std::slice::from_raw_parts_mut(at as *mut T, n)
+    }
+}
+
+/// How many bytes `smooth` needs past its triangles, for a cage of `n` points, `f` faces and `c` corners.
+#[no_mangle]
+pub extern "C" fn smooth_room(mut n: usize, mut f: usize, mut c: usize, levels: u32) -> usize {
+    let mut bytes = 0;
+    for _ in 0..levels {
+        let out = n + f + c;
+        bytes += (out + f) * size_of::<DVec3>() + n * size_of::<smooth::Around>() + c * (size_of::<smooth::Edge>() + size_of::<smooth::Side>());
+        bytes += (2 * c + n + 1 + 4 * c) * 4 + 4 * c + 9 * 8;
+        (n, f, c) = (out, c, 4 * c);
+    }
+    bytes
+}
+
+/// A cage of `n` points, with `f` faces of `sizes` corners, `c` corners in all, smoothed `levels` times (one or more), as
+/// triangles at `out`: two for each quad, three corners of three f32 each, in the order of the cage's faces. How many
+/// quads, `c` times four for each level past the first; 0 when a corner isn't one of the points.
+///
+/// # Safety
+/// Each pointer holds as many as said; `out` has room for the triangles and, past those, for `smooth_room`.
+#[no_mangle]
+pub unsafe extern "C" fn smooth(points: *const DVec3, n: usize, sizes: *const u32, f: usize, corners: *const u32, creased: *const u8, c: usize, levels: u32, out: *mut [[f32; 3]; 6]) -> usize {
+    let mut mesh = smooth::Mesh {
+        points: std::slice::from_raw_parts(points, n),
+        sizes: Some(std::slice::from_raw_parts(sizes, f)),
+        corners: std::slice::from_raw_parts(corners, c),
+        creased: std::slice::from_raw_parts(creased, c),
+    };
+    let quads = c << (2 * levels.saturating_sub(1));
+    let mut free = Arena { at: out.add(quads) as usize };
+    let mut faces = f;
+    for _ in 0..levels {
+        let (n, c) = (mesh.points.len(), mesh.corners.len());
+        let (points, corners, creased) = (free.take(n + c + faces), free.take(4 * c), free.take(4 * c));
+        let work = smooth::Work { centres: free.take(faces), around: free.take(n), edges: free.take(c), sides: free.take(c), order: free.take(2 * c), starts: free.take(n + 1) };
+        let Some(made) = smooth::step(&mesh, work, smooth::Out { points, corners, creased }) else { return 0 };
+        mesh = smooth::Mesh { points: points.get(..made).unwrap_or_default(), sizes: None, corners, creased };
+        faces = c;
+    }
+    for (quad, to) in mesh.corners.as_chunks::<4>().0.iter().zip(std::slice::from_raw_parts_mut(out, quads)) {
+        let p = quad.map(|i| mesh.points.get(i as usize).copied().unwrap_or_default());
+        let [a, b] = smooth::halves(&p).map(|half| half.map(|i| p.get(i).copied().unwrap_or_default().as_vec3().to_array()));
+        *to = [a[0], a[1], a[2], b[0], b[1], b[2]];
+    }
+    quads
 }
