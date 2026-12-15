@@ -1615,11 +1615,95 @@ impl Model {
                     holes.push(h);
                 }
             }
-            if outer.len() >= 3 {
+            if outer.len() < 3 {
+                continue;
+            }
+            for (outer, holes) in self.part_where_touching(outer, holes, u, v) {
                 pieces.push(Face { outer, holes, material: parent.material.clone(), group: parent.group, ..Default::default() });
             }
         }
         Ok(pieces)
+    }
+
+    /// An outline and its holes as whole faces: where the shape is cut through along a side, leaving a strip of no
+    /// width (a corner of what was cut out lies on that side, and a boolean's rounding leaves the two sides of the cut
+    /// as one outline, or as a hole along the outline), the strip goes and the parts either side are faces of their
+    /// own. Anything else comes back as it was.
+    fn part_where_touching(&self, outer: Vec<Id>, holes: Vec<Vec<Id>>, u: DVec3, v: DVec3) -> Vec<(Vec<Id>, Vec<Vec<Id>>)> {
+        let flat = |id: Id| { let p = self.p(id); glam::DVec2::new(p.dot(u), p.dot(v)) };
+        // the corners from left to right, so a side looks only at those it passes
+        let mut corners: Vec<(glam::DVec2, Id)> = outer.iter().chain(holes.iter().flatten()).map(|&id| (flat(id), id)).collect();
+        corners.sort_by(|a, b| a.0.x.total_cmp(&b.0.x).then(a.1.cmp(&b.1)));
+        corners.dedup_by_key(|c| c.1);
+        let mut touching = false;
+        // every side, in pieces from corner to corner
+        let mut sides: Vec<(Id, Id)> = Vec::with_capacity(corners.len());
+        for (a, b) in std::iter::once(&outer).chain(&holes).flat_map(|l| pairs(l)) {
+            crate::deadline::poll();
+            let (pa, pb) = (flat(a), flat(b));
+            let ab = pb - pa;
+            let (lo, hi) = (pa.x.min(pb.x) - WELD, pa.x.max(pb.x) + WELD);
+            let mut on: Vec<(f64, Id)> = corners[corners.partition_point(|c| c.0.x < lo)..]
+                .iter()
+                .take_while(|c| c.0.x <= hi)
+                .filter(|c| c.1 != a && c.1 != b)
+                .filter_map(|&(p, id)| {
+                    let t = (p - pa).dot(ab) / ab.length_squared();
+                    (t > 1e-9 && t < 1.0 - 1e-9 && (pa + ab * t).distance(p) < WELD).then_some((t, id))
+                })
+                .collect();
+            on.sort_by(|x, y| x.0.total_cmp(&y.0));
+            touching |= !on.is_empty();
+            let mut from = a;
+            for id in on.into_iter().map(|x| x.1).chain([b]) {
+                sides.push((from, id));
+                from = id;
+            }
+        }
+        let all: std::collections::HashSet<(Id, Id)> = sides.iter().copied().collect();
+        if !touching && !sides.iter().any(|&(a, b)| all.contains(&(b, a))) {
+            return vec![(outer, holes)];
+        }
+        // a side run both ways has nothing between: what is left is walked round, always keeping to the same part
+        let mut next: BTreeMap<Id, Vec<Id>> = BTreeMap::new();
+        for &(a, b) in sides.iter().filter(|&&(a, b)| !all.contains(&(b, a))) {
+            next.entry(a).or_default().push(b);
+        }
+        let (mut outers, mut inners): (Vec<Vec<Id>>, Vec<Vec<Id>>) = (vec![], vec![]);
+        while let Some(start) = next.iter().find(|(_, to)| !to.is_empty()).map(|(&k, _)| k) {
+            let (mut at, mut to) = (start, next.get_mut(&start).and_then(Vec::pop));
+            let first = to;
+            let mut ring = vec![];
+            while let Some(b) = to {
+                ring.push(at);
+                // of the ways on, the first one clockwise from the way back
+                let back = flat(at) - flat(b);
+                let ways = next.entry(b).or_default();
+                if b == start && (ways.is_empty() || first.is_none()) {
+                    break;
+                }
+                let turn = |id: Id| { let d = flat(id) - flat(b); let t = (-back.perp_dot(d)).atan2(back.dot(d)); if t <= 1e-12 { t + std::f64::consts::TAU } else { t } };
+                let best = (0..ways.len()).min_by(|&i, &j| turn(ways[i]).total_cmp(&turn(ways[j])));
+                // back at the start, and the way on from here is the one it set out by
+                if b == start && first.is_some_and(|f| best.is_none_or(|i| turn(f) < turn(ways[i]))) {
+                    break;
+                }
+                (at, to) = (b, best.map(|i| ways.swap_remove(i)));
+            }
+            let area = geom::signed_area(&ring.iter().map(|&id| flat(id)).collect::<Vec<_>>());
+            if ring.len() >= 3 && area.abs() >= 1e-9 {
+                if area > 0.0 { outers.push(ring) } else { inners.push(ring) }
+            }
+        }
+        let mut parts: Vec<(Vec<Id>, Vec<Vec<Id>>)> = outers.into_iter().map(|o| (o, vec![])).collect();
+        for h in inners {
+            let within = |o: &[Id]| { let o: Vec<_> = o.iter().map(|&id| flat(id)).collect(); h.iter().any(|&id| geom::inside(flat(id), &o)) };
+            let i = parts.iter().position(|(o, _)| within(o)).unwrap_or(0);
+            if let Some(p) = parts.get_mut(i) {
+                p.1.push(h);
+            }
+        }
+        parts
     }
 
     /// Take the area of polygon `quad` out of every face of the active group lying in its plane (a doorway's foot
@@ -2008,6 +2092,45 @@ impl Model {
             })
             .map(|(&id, _)| id)
             .collect();
+        // the vertices lying on the line from `a` to `b`, between its ends, in order
+        let along = |m: &Model, a: Id, b: Id, skip: &dyn Fn(Id) -> bool| -> Vec<Id> {
+            let (pa, pb) = (m.p(a), m.p(b));
+            let ab = pb - pa;
+            let len2 = ab.length_squared();
+            if len2 < WELD * WELD {
+                return vec![];
+            }
+            // the cells the edge's box covers (an edge longer than the whole box is clipped to it)
+            // one cell more each way: a vertex within the weld distance of the edge can sit just across a cell's side
+            let (c0, c1) = (cell(pa.min(pb).max(lo)), cell(pa.max(pb).min(hi)));
+            let (c0, c1) = ((c0.0 - 1, c0.1 - 1, c0.2 - 1), (c1.0 + 1, c1.1 + 1, c1.2 + 1));
+            let mut cand: Vec<usize> = Vec::new();
+            if (c1.0 - c0.0 + 1) * (c1.1 - c0.1 + 1) * (c1.2 - c0.2 + 1) <= 4096 {
+                for x in c0.0..=c1.0 {
+                    for y in c0.1..=c1.1 {
+                        for z in c0.2..=c1.2 {
+                            if let Some(v) = grid.get(&(x, y, z)) {
+                                cand.extend(v);
+                            }
+                        }
+                    }
+                }
+            } else {
+                cand.extend(0..verts.len());
+            }
+            let mut on: Vec<(f64, Id)> = cand
+                .into_iter()
+                .map(|i| &verts[i])
+                .filter(|(id, _)| *id != a && *id != b && !skip(*id))
+                .filter_map(|(id, p)| {
+                    let t = (*p - pa).dot(ab) / len2;
+                    (t > 1e-9 && t < 1.0 - 1e-9 && (pa + ab * t).distance(*p) < WELD).then_some((t, *id))
+                })
+                .collect();
+            on.sort_by(|x, y| x.0.total_cmp(&y.0));
+            on.dedup_by_key(|x| x.1);
+            on.into_iter().map(|x| x.1).collect()
+        };
         for fid in near {
             self.check_deadline()?;
             let face = self.faces[&fid].clone();
@@ -2020,43 +2143,8 @@ impl Model {
                     // a face with a great many corners beside a big cut is real work: the time limit is kept here too
                     crate::deadline::poll();
                     out.push(a);
-                    let (pa, pb) = (m.p(a), m.p(b));
-                    let ab = pb - pa;
-                    let len2 = ab.length_squared();
-                    if len2 < WELD * WELD {
-                        continue;
-                    }
-                    // the cells the edge's box covers (an edge longer than the whole box is clipped to it)
-                    // one cell more each way: a vertex within the weld distance of the edge can sit just across a cell's side
-                    let (c0, c1) = (cell(pa.min(pb).max(lo)), cell(pa.max(pb).min(hi)));
-                    let (c0, c1) = ((c0.0 - 1, c0.1 - 1, c0.2 - 1), (c1.0 + 1, c1.1 + 1, c1.2 + 1));
-                    let mut cand: Vec<usize> = Vec::new();
-                    if (c1.0 - c0.0 + 1) * (c1.1 - c0.1 + 1) * (c1.2 - c0.2 + 1) <= 4096 {
-                        for x in c0.0..=c1.0 {
-                            for y in c0.1..=c1.1 {
-                                for z in c0.2..=c1.2 {
-                                    if let Some(v) = grid.get(&(x, y, z)) {
-                                        cand.extend(v);
-                                    }
-                                }
-                            }
-                        }
-                    } else {
-                        cand.extend(0..verts.len());
-                    }
-                    let mut on: Vec<(f64, Id)> = cand
-                        .into_iter()
-                        .map(|i| &verts[i])
-                        .filter(|(id, _)| *id != a && *id != b && !mine.contains(id))
-                        .filter_map(|(id, p)| {
-                            let t = (*p - pa).dot(ab) / len2;
-                            (t > 1e-9 && t < 1.0 - 1e-9 && (pa + ab * t).distance(*p) < WELD).then_some((t, *id))
-                        })
-                        .collect();
-                    if !on.is_empty() {
-                        on.sort_by(|x, y| x.0.total_cmp(&y.0));
-                        on.dedup_by_key(|x| x.1);
-                        let mid: Vec<Id> = on.iter().map(|x| x.1).collect();
+                    let mid = along(m, a, b, &|id| mine.contains(&id));
+                    if !mid.is_empty() {
                         out.extend(&mid);
                         splits.push((a, b, mid));
                         changed = true;
@@ -2074,22 +2162,62 @@ impl Model {
             f.holes = holes;
             // the edge record splits the same way, its style kept
             for (a, b, mid) in splits {
-                let chain: Vec<Id> = std::iter::once(a).chain(mid).chain(std::iter::once(b)).collect();
-                let old = self.find_edge_with(a, b, look).and_then(|id| self.edges.remove(&id));
-                look.drop_edge(a, b);
-                for w in chain.windows(2) {
-                    if self.find_edge_with(w[0], w[1], look).is_none() {
-                        let id = self.new_id();
-                        let e = match &old {
-                            Some(o) => Edge { a: w[0], b: w[1], ..o.clone() },
-                            None => Edge { a: w[0], b: w[1], group, ..Default::default() },
-                        };
-                        self.edges.insert(id, e);
-                    }
+                self.split_line(a, b, &mid, look);
+            }
+        }
+        // a line no face runs along whole any more (the faces either side were cut at new corners on it) is those pieces too
+        let spot = |id: Id| self.vertices.get(&id).map(|v| v.p);
+        let mut lines: Vec<(Id, Id, Vec<Id>)> = Vec::new();
+        for (k, e) in self.edges.values().filter(|e| e.group == group).enumerate() {
+            if k % 1024 == 0 {
+                self.check_deadline()?;
+            }
+            // (a damaged file can have a line to a point that isn't there)
+            let (Some(a), Some(b)) = (spot(e.a), spot(e.b)) else { continue };
+            if a.min(b).cmple(hi).all() && a.max(b).cmpge(lo).all() {
+                let mid = along(self, e.a, e.b, &|_| false);
+                if !mid.is_empty() {
+                    lines.push((e.a, e.b, mid));
+                }
+            }
+        }
+        if !lines.is_empty() {
+            let used: HashSet<(Id, Id)> = self.faces.values().filter(|f| f.group == group).flat_map(|f| f.loops()).flat_map(|l| pairs(l)).map(|(a, b)| (a.min(b), a.max(b))).collect();
+            for (a, b, mid) in lines {
+                if !used.contains(&(a.min(b), a.max(b))) {
+                    self.split_line(a, b, &mid, look);
                 }
             }
         }
         Ok(())
+    }
+
+    /// The line from `a` to `b` becomes lines through `mid`, each with its style. One already there keeps its own,
+    /// unless it has none and is newer (a cut just made it along the old line).
+    fn split_line(&mut self, a: Id, b: Id, mid: &[Id], look: &mut Lookup) {
+        let group = self.vertices.get(&a).and_then(|v| v.group);
+        let chain: Vec<Id> = std::iter::once(a).chain(mid.iter().copied()).chain(std::iter::once(b)).collect();
+        let old = self.find_edge_with(a, b, look).and_then(|id| Some((id, self.edges.remove(&id)?)));
+        look.drop_edge(a, b);
+        for w in chain.windows(2) {
+            let styled = |a: Id, b: Id| match &old {
+                Some((_, o)) => Edge { a, b, ..o.clone() },
+                None => Edge { a, b, group, ..Default::default() },
+            };
+            match self.find_edge_with(w[0], w[1], look) {
+                None => {
+                    let e = styled(w[0], w[1]);
+                    let id = self.new_id();
+                    self.edges.insert(id, e);
+                }
+                Some(id) if old.as_ref().is_some_and(|(was, _)| id > *was) => {
+                    if let Some(e) = self.edges.get_mut(&id).filter(|e| **e == Edge { a: e.a, b: e.b, group: e.group, ..Default::default() }) {
+                        *e = styled(e.a, e.b);
+                    }
+                }
+                Some(_) => {}
+            }
+        }
     }
 
     /// `fid` lies on faces of its group that face the other way, only partly (cuts side by side: a pocket beside a
