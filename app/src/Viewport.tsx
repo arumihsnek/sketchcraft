@@ -4333,7 +4333,7 @@ export default function Viewport(props: Props) {
         const added = extendStroke(stroke.pts, arr(h.point), radius);
         const p = stroke.run.painter;
         if (p) {
-          for (const q of added) p.dab3D(stroke.run.tris, q, radius);
+          p.dab3D(stroke.run.tris, added, radius);
           tpFlush(stroke.run);
         }
       }
@@ -5414,7 +5414,7 @@ export default function Viewport(props: Props) {
       const radius = tpRadius();
       const pts: [number, number, number][] = [];
       extendStroke(pts, arr(h.point), radius);
-      const run: TPaintRun = { painter: null, tris: [], canvas: null, tex: null, swapped: [], ready: Promise.resolve(false), frame: 0 };
+      const run: TPaintRun = { painter: null, tris: new Float64Array(), canvas: null, tex: null, swapped: [], ready: Promise.resolve(false), frame: 0 };
       const op: Extract<Op, { t: "tpaint" }> = { t: "tpaint", mat: hit.name, pts, radius, erase: e.altKey, run };
       st.current.op = op;
       el.setPointerCapture(e.pointerId);
@@ -5436,7 +5436,7 @@ export default function Viewport(props: Props) {
           run.tex.anisotropy = 8;
           tpShow(run, hit.name);
           // what was dragged while the picture was being read
-          for (const p of op.pts) painter.dab3D(run.tris, p, op.radius);
+          painter.dab3D(run.tris, op.pts, op.radius);
           tpFlush(run);
           return true;
         },

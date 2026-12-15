@@ -7,7 +7,7 @@ import type { PreviewLine } from "../pluginclean";
 import type { Axes3, Grip, Triple } from "../scalegrips";
 import type { Sel, SelMode } from "../selection";
 import type { VPaintSettings } from "../vertexpaint";
-import type { PaintTri, Painter, TPaintSettings } from "../texturepaint";
+import type { Painter, TPaintSettings } from "../texturepaint";
 
 export type Tool =
   | "select" | "axes" | "line" | "freehand" | "spline" | "arc" | "arccenter" | "arc3" | "pie" | "rect" | "rrect" | "circle" | "polygon" | "torus"
@@ -359,7 +359,8 @@ export type Last =
 /** What a Texture Paint stroke holds while it is dragged (the pixels are decoded a moment after the press). */
 export interface TPaintRun {
   painter: Painter | null;
-  tris: PaintTri[];
+  /** see `trisOf` */
+  tris: Float64Array;
   canvas: HTMLCanvasElement | null;
   tex: THREE.CanvasTexture | null;
   /** the materials of the meshes that wear the preview, and what they wore before */

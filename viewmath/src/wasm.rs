@@ -1,6 +1,7 @@
 //! What the window calls (app/src/viewmath.ts). The page owns the memory past `__heap_base`: it writes the numbers there,
 //! passes where they are, and reads the answer from the room it set aside. All numbers are f64, points three in a row.
 
+use crate::brush::{self, Disc, Painted, Tri};
 use crate::marquee::{Mark, Marquee};
 use crate::snap::{self, Ask, Edge, Guide, Hit, Plane, Ray, Recent, Scene, View};
 use crate::units::{self, Unit};
@@ -330,4 +331,95 @@ pub unsafe extern "C" fn marquee(given: *const [f64; 20], crossing: u32, xyz: *c
     } else {
         it.look::<2>(std::slice::from_raw_parts(xyz.cast(), n), owners, marks);
     }
+}
+
+// ---- the Texture Paint brush ----
+
+/// A texel a dab reaches: its place in the picture (row by row from the top) and the weight.
+#[repr(C)]
+pub struct Texel {
+    at: u32,
+    weight: f32,
+}
+
+/// How far the dabs have got, when there was no room for all of them: to call again with.
+#[repr(C)]
+pub struct Reached {
+    tri: u32,
+    dab: u32,
+    /// the next row, or -1 to start at the dab's first
+    row: i32,
+    done: u32,
+}
+
+#[derive(Clone, Copy)]
+enum Dab<'a> {
+    Flat(Disc),
+    Model(&'a Tri, DVec3),
+}
+
+/// The texels that `n_dabs` dabs at `dabs` reach on a `w` x `h` picture, into `out` (room for `room`, at least `w`). With
+/// triangles: dabs on the model, three numbers each, and a radius in metres. With none (`n_tris` 0): straight on the
+/// picture, two numbers each, and a radius in tiles. How many texels it wrote; `reached` says whether there are more.
+///
+/// # Safety
+/// Each pointer holds as many as said, apart from each other.
+#[no_mangle]
+pub unsafe extern "C" fn dabs(tris: *const Tri, n_tris: usize, dabs: *const f64, n_dabs: usize, radius: f64, hardness: f64, w: u32, h: u32, out: *mut Texel, room: usize, reached: *mut Reached) -> usize {
+    let out = std::slice::from_raw_parts_mut(out, room);
+    let from = &mut *reached;
+    let mut k = 0;
+    // each row of a span; false: the next one may not fit
+    let mut walk = |from: &mut Reached, s: brush::Span, dab: Dab| {
+        let mut y = if from.row < 0 { s.y0 } else { from.row as i64 };
+        while y <= s.y1 {
+            if k + w as usize > room {
+                from.row = y as i32;
+                return false;
+            }
+            let put = |x: u32, weight: f64| {
+                if let Some(o) = out.get_mut(k) {
+                    *o = Texel { at: y as u32 * w + x, weight: weight as f32 };
+                    k += 1;
+                }
+            };
+            match dab {
+                Dab::Flat(d) => d.row(&s, y, hardness, put),
+                Dab::Model(t, q) => brush::dab_row(t, &s, y, q, radius, hardness, put),
+            }
+            y += 1;
+        }
+        from.row = -1;
+        true
+    };
+    if n_tris == 0 {
+        let dabs = std::slice::from_raw_parts(dabs as *const [f64; 2], n_dabs);
+        while let Some(uv) = dabs.get(from.dab as usize) {
+            let d = Disc::new(*uv, radius, w, h);
+            let s = d.span(w, h);
+            if !walk(from, s, Dab::Flat(d)) {
+                return k;
+            }
+            from.dab += 1;
+        }
+    } else {
+        let tris = std::slice::from_raw_parts(tris, n_tris);
+        let dabs = std::slice::from_raw_parts(dabs as *const DVec3, n_dabs);
+        while let Some(t) = tris.get(from.tri as usize) {
+            let mut near = Painted::new(t);
+            while let Some(&q) = dabs.get(from.dab as usize) {
+                let span = near.dab(q, radius).and_then(|(lo, hi)| brush::span(&t.px, w, h, lo, hi, brush::BLEED));
+                if let Some(s) = span {
+                    if !walk(from, s, Dab::Model(t, q)) {
+                        return k;
+                    }
+                }
+                from.dab += 1;
+            }
+            from.dab = 0;
+            from.tri += 1;
+        }
+    }
+    from.done = 1;
+    k
 }
