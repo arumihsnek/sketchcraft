@@ -173,3 +173,50 @@ Add pure `peninput.ts` action/history/observability helpers and extend persisted
 - Final settings dialog title **Mouse, trackpad & pen/touch…** with explicit Mouse / Trackpad / Touch / Pen
   sections. Validation/persistence includes mappingVersion migration (legacy saved barrel `orbit` becomes
   `lastTool`; explicit pan/none preserved). All selectors independent per input.
+
+
+## Revision 2026-12-16 — WebKitGTK TouchEvent-only camera path
+
+Physical trace evidence: WebKitGTK 2.54.2 delivered real fingers to the canvas as TouchEvents (3589
+touchmove, 33 touchstart, 34 touchend, 0 touchcancel) while all retained pointer events were pointerType
+mouse (329 move, 3 down, 3 up) and none were pointerType touch/pen. CSS touch-action was none and
+visualViewport.scale was 1, yet recorded TouchEvents were not defaultPrevented. This is a DOM event-path
+failure: camera touch handling was attached to PointerEvents/OrbitControls, not TouchEvents.
+
+Design decision:
+- **Canonical owner:** in opt-in camera modes (`touchNav` or `penTouchBimanual`), when the environment exposes
+  TouchEvent (WebKitGTK, Chromium), the TouchEvent controller owns touchscreen camera gestures exclusively.
+  OrbitControls touch mapping is disabled (ONE/TWO null) and touch PointerEvents are swallowed before
+  tools/controls/compatibility mouse paths. Default touch mode keeps its tool semantics and existing path;
+  pen/mouse/trackpad paths are unchanged. If a future environment has PointerEvents only and no TouchEvent,
+  preserve the existing pointer camera fallback (feature-detect TouchEvent, not browser-name sniffing).
+- **Gesture state machine (`app/src/touchgesture.ts` or pure module):** tracks active touch contacts by
+  stable identifier from `changedTouches` merged with `touches`; anchors first contact for one-finger orbit;
+  on second contact re-anchor centroid and distance without applying a jump; on 1→2 and 2→1 transitions
+  re-anchor remaining contact from its current position (no jump); on touchend/cancel/blur release all
+  state; capture outside canvas via document/window touch listeners during a gesture (and stop/reset on
+  cancel/lost focus). Individual changedTouches updates are accumulated per frame; no dependency on both
+  contacts appearing in one event. Coordinates are clientX/clientY CSS pixels (no DPR/devicePixelRatio math).
+- **Camera math:** reuse existing functions, not OrbitControls: one finger uses `orbitRad` (or configured
+  one-finger pan/none) scaled by CSS pixels and viewport/pane height; two fingers use centroid delta for pan
+  (same pan formula/scale as wheel/navigate, using camera right/up and target) and distance ratio for
+  `dolly()` zoom simultaneously, with no twist in default `panZoom`; optional configured `rotateZoom` uses
+  orbitRad about centroid delta + dolly. Call existing controls.update()/camera update paths so preview
+  reprojection and near-plane sync still run; no engine commands, no selection change, no undo. Opt-in
+  mapping prefs `penTouchOne` (orbit/pan/none) and `penTouchTwo` (panZoom/rotateZoom) apply to both touchNav
+  and bimanual modes. One canonical gesture state; never mix with OrbitControls touch state.
+- **Coalescing:** pointer/touch move events update latest contact positions; a single requestAnimationFrame
+  (or per-frame scheduled apply) computes camera delta from previous applied sample to latest sample, so
+  high-rate touchmove events coalesce without per-event camera jitter and no extra work when unchanged.
+- **Prevention:** non-passive listeners on the canvas (and viewport parent as fallback for target) and
+  document/window move/end during active gesture call preventDefault on cancelable touchstart/move/end,
+  gesturestart/change/end and ctrl-wheel; verify with actual event target in tests. Diagnostic records
+  `preventedInHandler` (inside handler after preventDefault), post-dispatch `defaultPrevented` via
+  microtask and/or setTimeout(0), path chosen, gesture counts, effective prefs, camera deltas, build SHA,
+  and keeps concise start/end events intact (separate `lifecycle`/`summary` array or ring-buffer excludes
+  start/end; max retained events still bounded). Overhead bounded; no per-touchmove React state updates.
+- **Palm/missing geometry:** TouchEvent Touch objects may lack radius/force; palm classifier continues
+  fail-open on missing geometry/tilt. Do not tune palm thresholds before physical evidence.
+- **Palm/pen concurrency:** do not assume this trace contains pen events; work with pen pointer events
+  separately and keep bimanual pen ownership while TouchEvent camera moves; reprojection listens to camera
+  updates.

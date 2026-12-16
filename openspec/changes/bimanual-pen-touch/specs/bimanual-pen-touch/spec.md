@@ -186,3 +186,44 @@ sections, validated persisted preferences, migration and 16-locale key parity.
 - **THEN** legacy saved barrel `orbit` migrates to `lastTool`, explicit new orbit/pan/none and valid
   eraser/touch/diagnostic values survive or fall back safely, no duplicate keys exist, and all 16 locale
   catalogs keep parity with accessible labels and rear-observability text.
+
+### Requirement: WebKitGTK TouchEvent canonical touchscreen camera
+When TouchEvents are delivered to the viewport in opt-in touch camera modes (`touchNav` or
+`penTouchBimanual`), the application SHALL own touchscreen camera gestures through a canonical TouchEvent
+gesture controller rather than relying on PointerEvents/OrbitControls touch handling, and SHALL NOT
+duplicate camera/tool handling from concurrent PointerEvents, TouchEvents or compatibility mouse events.
+
+#### Scenario: TouchEvent-only two-finger pan and zoom
+- **WHEN** WebKitGTK delivers two simultaneous contacts only as TouchEvents (touchstart/touchmove/touchend)
+  with `changedTouches` alternating individual identifiers and no touch PointerEvents
+- **THEN** the camera pans by centroid translation and zooms by distance ratio simultaneously (default
+  `panZoom`, no twist), using CSS-pixel coordinates and existing camera helpers, with no template 1→2→1
+  camera jump, no DPR double-scaling, no tool/selection/undo command, and the final contacts release cleanly.
+
+#### Scenario: One-finger orbit and configured mappings
+- **WHEN** a single contact moves in opt-in touch camera mode (or one/two-finger actions are configured)
+- **THEN** one finger orbits stably (or pans/stays idle as configured) and two fingers use the configured
+  pan+zoom or orbit+zoom mapping; camera deltas are frame-coalesced and no twist occurs by default.
+
+#### Scenario: Both TouchEvent and PointerEvent engines
+- **WHEN** an engine emits both TouchEvents and touch PointerEvents (and compatibility mouse events) for a
+  gesture
+- **THEN** exactly one owner (TouchEvent controller) moves the camera, duplicate pointer/mouse handling is
+  suppressed, tools receive no touch tool events in opt-in camera modes, and default touch mode/pen/mouse/
+  trackpad behavior is preserved when opt-in camera modes are off.
+
+#### Scenario: Capture, cancel, blur and prevention
+- **WHEN** a touch moves outside the canvas, ends/cancels, or the window blurs during a gesture
+- **THEN** active gesture state resets without stuck deltas or jumps; non-passive viewport handlers prevent
+  default on cancelable touch/gesture/ctrl-wheel events (diagnosed inside the handler as well as after
+  dispatch) without globally disabling OS gestures/accessibility.
+
+#### Scenario: Real diagnostic replay and observability
+- **WHEN** the exported WebKitGTK trace sequence (touchstart t=19324/19337, alternating changedTouches
+  touchmoves, touchend t=20349/20356, and the second pinch t=20963/20964) or the deterministic replay
+  fixture is processed
+- **THEN** deterministic camera deltas are produced for both gestures, tests cover TouchEvent-only,
+  both-event dedup, 1→2→1 transitions, CSS coordinates, missing radius/force fail-open, and diagnostics
+  expose chosen path, handler/post-dispatch preventDefault, counts, effective prefs, build identity,
+  camera deltas and start/end lifecycle without losing starts to the ring buffer; physical acceptance
+  remains failed until Julio retests the corrected artifact.

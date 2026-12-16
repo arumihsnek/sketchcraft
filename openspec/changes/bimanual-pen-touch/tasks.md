@@ -83,3 +83,22 @@
 - [x] Regressions for hover/button edge once, tip-down/up order, pending tool safety, rear undo dedupe, eraser-tip
       actions/temporary restoration, selection+touch, no page zoom, diagnostic trace export, settings migration/locales.
 - [x] Final commit/push fork + x86_64 AppImage build/verification/TESTING.md; physical gate pending.
+
+
+## Revision 2026-12-16 — WebKitGTK TouchEvent-only physical failure #2
+
+- [x] Record exact physical failure and diagnostic JSONL counts in OpenSpec/evidence before code.
+- [ ] Pure TouchEvent gesture controller: stable identifiers, changedTouches individually, 1→2→1 no jumps,
+      one finger orbit, two-finger centroid pan + distance ratio zoom simultaneously, no twist default,
+      mapping prefs, CSS pixels, coalesced frame updates, release/outside/cancel/blur reset.
+- [ ] Single owner/dedup: opt-in TouchEvent controller disables OrbitControls touch mapping and suppresses
+      duplicate touch PointerEvents/compatibility mouse camera/tool handling; pointer-only fallback and
+      default touch mode/pen/mouse/trackpad preserved.
+- [ ] Prevention audit: non-passive canvas/viewport touch/gesture/ctrl-wheel prevention; diagnostic records
+      preventedInHandler + post-dispatch state; verify canvas target and duplicate handling.
+- [ ] Diagnostics v2: chosen path, effective prefs, build identity, counts/active touch ids, camera deltas,
+      concise start/end lifecycle retained across ring buffer truncation, bounded overhead/frame timing.
+- [ ] Deterministic replay fixture from real WebKitGTK sequence + both-event dedup tests + CDP integration +
+      real pen+finger workflow checks; honest native WebKitGTK harness limitation documented.
+- [ ] Implement, run tsc/check/focused unit/CDP suites, commit/push fork only, build corrected x86_64 AppImage
+      via fork-only CI, verify source/SHA/TESTING.md; physical gate remains failed pending Julio retest.

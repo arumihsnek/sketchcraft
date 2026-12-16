@@ -85,3 +85,48 @@ Julio refined the physical-failure requirements before implementation:
 - Every input lists valid actions; no fake OS key events. Mouse, trackpad, touch and pen settings stay in one
   persisted dialog with independent selectors. This refinement preserves the ongoing native WebKitGTK
   diagnostic, tests, final x86_64 build and physical gate; no duplicate mission or OpenAI usage.
+
+
+## Physical acceptance result #2 — WebKitGTK TouchEvent-only touchscreen path (2026-12-16)
+
+Julio physically tested the corrected diagnostic artifact (`pen-linux-x64-e37e239`, source
+`e37e2395a79c4228eae628dad15632b37cbfa097`) on Kahuku (x86_64 GNOME Wayland, WebKitGTK 2.54.2):
+**finger orbit is very poor and two-finger pan/zoom still does not work**.
+
+He exported the complete WebKitGTK diagnostic JSONL (4001 records: 1 meta + 4000 retained events) and analyzed
+it. Exact counts:
+- 3589 `touchmove` (1237 with 1 touch, 2352 with 2 touches), 33 `touchstart`, 34 `touchend`, 0 `touchcancel`;
+- 9 wheel, 329 `pointermove`, 3 `pointerdown`, 3 `pointerup`, all `pointerType=mouse`;
+- **0** `pointerType=touch`, **0** `pointerType=pen` in the retained export (ring buffer truncates the start;
+  do not infer pen/touch concurrency or pen identity from this trace);
+- canvas/viewport computed `touch-action: none`; meta `visualViewport.scale=1`, DPR=2, canvas CSS 1168×654;
+  `acceptedTouches`/`orbitPointers` empty at export (snapshot, not per-event proof);
+- touch geometry radiusX/Y/force absent in these records;
+- recorded TouchEvents show `defaultPrevented=false` and `preventedAfter=false` where recorded; investigate
+  whether capture/microtask ordering or actual prevention failure; do not infer from snapshot alone.
+
+Example real canvas sequence: touchstart t=19324 touches=1 changed id1(640,522); t=19337 touches=2
+changed id2(567,624); t=19339+ touchmove `changedTouches` alternates individual IDs (not both in every
+event); touchend t=20349 touches=1 id2(995,651), t=20356 touches=0 id1(1063,576), then t=20357
+pointermove mouse id1 buttons=0 at same location. Another pinch starts t=20963 id1(752,742), t=20964
+id2(962,441), touchmoves through t=21341.
+
+This proves two simultaneous contacts reach the canvas via **TouchEvent**. It does NOT prove a compositor
+cause for these captured gestures. The previous implementation subscribed camera touch handling only to
+PointerEvents (OrbitControls pointer path); it missed WebKitGTK's TouchEvent-only delivery. Required
+correction:
+- Canonical **TouchEvent touchscreen camera controller** in WebKitGTK (and real TouchEvent engines):
+  one stable finger orbit; two-finger centroid pan + pinch distance-ratio zoom simultaneously, no twist by
+  default, using existing camera math (`orbitRad`/`dolly`/pan helpers) and mapping prefs. Single owner per
+  gesture, no competing OrbitControls touch state; handle changedTouches individually, stable identifiers,
+  1→2→1 transitions without jumps, CSS pixels (no DPR double scale), coalesced frame updates, capture/reset
+  on release/outside/cancel/blur; missing radius/tilt fail open (no palm tuning yet).
+- Deduplicate PointerEvent + TouchEvent + compatibility mouse/wheel on engines that emit both by choosing
+  the TouchEvent camera owner and suppressing duplicate touch pointer/mouse camera paths; preserve pen,
+  real mouse/trackpad and default touch mode/tools.
+- Diagnose real prevention at the canvas (non-passive handler, record preventDefault outcome inside handler,
+  chosen path, counts, effective prefs, camera deltas during contacts, build identity, concise start/end
+  trace not lost to ring buffer, optional frame timing without affecting orbit).
+- Add deterministic replay fixture from this exact trace sequence, TouchEvent-only integration (or honest
+  native harness limitation), both-event dedup tests, and real pen/finger workflow checks. Physical
+  acceptance remains failed until Julio retests a corrected x86_64 artifact.

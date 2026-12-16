@@ -127,3 +127,26 @@ x86_64 GNOME Wayland, WebKitGTK 2.54.2, GNOME accessibility screen-magnifier-ena
 verified, stock 0.3.19 untouched. Root cause not yet proven; do not claim compositor cause before native
 event trace. This supersedes earlier "pending" wording: physical retest remains required after diagnostic
 and fixes; earlier Chromium tests are not physical acceptance.
+
+
+## Physical acceptance result #2 — WebKitGTK TouchEvent-only trace (2026-12-16)
+
+Artifact `pen-linux-x64-e37e239` (source `e37e2395a79c4228eae628dad15632b37cbfa097`), Kahuku x86_64 GNOME
+Wayland, WebKitGTK 2.54.2, stock 0.3.19 untouched. Julio reports finger orbit very poor and two-finger
+pan/zoom still does not work. Exported diagnostic JSONL: 4001 records = 1 meta + 4000 retained events:
+- 3589 touchmove (1237 one-touch, 2352 two-touch), 33 touchstart, 34 touchend, 0 touchcancel;
+- 9 wheel, 329 pointermove, 3 pointerdown, 3 pointerup — all pointerType=mouse;
+- 0 pointerType=touch, 0 pointerType=pen in retained export (ring buffer truncates start; do not infer
+  pen/touch concurrency or pen identity; compositor is NOT blamed for captured gestures);
+- canvas/viewport computed touch-action none; meta visualViewport.scale=1, DPR=2, canvas CSS 1168×654;
+  acceptedTouches/orbitPointers empty at export (snapshot only);
+- touch radiusX/Y/force absent; all recorded TouchEvents defaultPrevented=false / preventedAfter=false
+  where recorded; prevention/capture ordering to be investigated rather than inferred;
+- examples: touchstart t=19324 touches=1 id1(640,522); t=19337 touches=2 id2(567,624); touchmove t=19339+
+  changedTouches alternates individual IDs; touchend t=20349 touches=1 id2(995,651), t=20356 touches=0
+  id1(1063,576), t=20357 pointermove mouse id1 buttons=0 same location; second pinch t=20963 id1(752,742),
+  t=20964 id2(962,441), touchmoves through t=21341.
+
+Root cause at DOM boundary: touchscreen camera handling relied on PointerEvents/OrbitControls; WebKitGTK
+delivers these contacts via TouchEvent only. Prior Chromium PointerEvent tests missed this path. Physical
+acceptance remains failed until corrected TouchEvent path is retested on Kahuku.
