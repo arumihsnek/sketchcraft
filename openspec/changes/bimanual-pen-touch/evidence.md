@@ -85,24 +85,33 @@ This is a Chromium simulator boundary, not a relaxation of WebKitGTK/real-digiti
 Chromium 151 findings (pen tilt delivered, touch radius→width/height 2×, explicit capture drop without
 `lostpointercapture` event) still apply.
 
-## Final x86_64 Linux artifact
+## Final x86_64 Linux artifact (TouchEvent camera correction)
 
-- Fork-only CI builds an unsigned AppImage and deb from the final feature commit without publishing a
+- Fork-only CI builds an unsigned AppImage and deb from the exact feature commit without publishing a
   release, installing anything, or adding CI changes to the feature branch. The workflow lives only on a
   `build/pen-x64-*` fork branch and pins the exact feature SHA in checkout + `Verify exact source`.
-- Exact source commit: `e37e2395a79c4228eae628dad15632b37cbfa097` (`feature/pen-pointer-input`, implementation
-  and docs/OpenSpec commit).
-- GitHub Actions run: https://github.com/arumihsnek/sketchcraft/actions/runs/49702447505
-- Workflow branch/commit: `build/pen-x64-e37e239` at `44629b70b132f56d5e7c4f4f86c5eab373601db3`
+- Exact source commit: `ec27fb0769aace339cc9b21afb11ae6fdfc181ab` (`feature/pen-pointer-input`;
+  `Handle WebKitGTK touch camera through canonical TouchEvent snapshots and diagnostics`).
+- GitHub Actions run: https://github.com/arumihsnek/sketchcraft/actions/runs/49711292280
+- Workflow branch/commit: `build/pen-x64-ec27fb07` at `3efaa1d5fb179d6d92d552e0ff3af9cd74048ecd`
   (fork-only `.github/workflows/pen-linux-x64-artifact.yml`; not in feature branch).
-- Artifact: `pen-linux-x64-e37e239`; local path on Eddy: `/home/ubuntu/sketchcraft-pen-build-e37e239/`
-- AppImage SHA-256: `e933e9057d0e3017f32d024dbb924f26ebb5b06da67b9d86db1bf629f6596c36`
-- deb SHA-256: `98e321a2d9ff48726fbd18a37f293ee7b89bdc21827bb8f588bc2759a3418fbe`
-- `BUILD-INFO.txt` records commit `e37e2395a79c4228eae628dad15632b37cbfa097`, Rust 1.99.1, Node 22.23.5,
-  built 2026-12-16T02:43:15Z; `sha256sum -c SHA256SUMS` verified both files.
-- Physical checklist, isolated launch commands and diagnostic instructions are in
-  `/home/ubuntu/sketchcraft-pen-build-e37e239/TESTING.md`. Physical WebKitGTK/digitizer acceptance on
-  Kahuku remains pending; no upstream PR/merge/release/stock install was performed.
+- Artifact: `pen-linux-x64-ec27fb07`; local path on Eddy: `/home/ubuntu/sketchcraft-pen-build-ec27fb07/`
+- AppImage SHA-256: `e41c88996470e3acb1e5a798fa18553f1826d7922f66f3cd94adf8cb0eea1e4e`
+- deb SHA-256: `36a53ca530bcb03f85f8ed85b7c9089c4d515dd2b4f3d577c28e6403d99fc2dd`
+- `BUILD-INFO.txt` records commit `ec27fb0769aace339cc9b21afb11ae6fdfc181ab`, Rust 1.99.1, Node 22.23.5,
+  built 2026-12-16T03:45:00Z; `sha256sum -c SHA256SUMS` verified both files. The build step embedded
+  `VITE_BUILD_ID=ec27fb0769aace339cc9b21afb11ae6fdfc181ab` into diagnostics build identity.
+- Physical checklist, isolated launch commands, diagnostic expected values and retest instructions are in
+  `/home/ubuntu/sketchcraft-pen-build-ec27fb07/TESTING.md`. Physical WebKitGTK/digitizer acceptance remains
+  **failed/pending** until Julio retests this artifact and confirms the TouchEvent camera/prevention trace;
+  no upstream PR/merge/release/stock install was performed.
+
+### Previous artifact (historical, WebKitGTK TouchEvent-only failure)
+
+- Source `e37e2395a79c4228eae628dad15632b37cbfa097`, run
+  https://github.com/arumihsnek/sketchcraft/actions/runs/49702447505, artifact `pen-linux-x64-e37e239`,
+  AppImage SHA-256 `e933e9057d0e3017f32d024dbb924f26ebb5b06da67b9d86db1bf629f6596c36`,
+  deb `98e321a2d9ff48726fbd18a37f293ee7b89bdc21827bb8f588bc2759a3418fbe`; physical failure #2 above.
 
 ## Human gate (pending)
 

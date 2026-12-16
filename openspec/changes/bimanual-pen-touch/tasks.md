@@ -100,7 +100,7 @@
       concise start/end lifecycle retained across ring buffer truncation, bounded overhead/frame timing.
 - [x] Deterministic replay fixture from real WebKitGTK sequence + both-event dedup tests + CDP integration +
       real pen+finger workflow checks; honest native WebKitGTK harness limitation documented.
-- [ ] Implement, run tsc/check/focused unit/CDP suites, commit/push fork only, build corrected x86_64 AppImage
+- [x] Implement, run tsc/check/focused unit/CDP suites, commit/push fork only, build corrected x86_64 AppImage
       via fork-only CI, verify source/SHA/TESTING.md; physical gate remains failed pending Julio retest.
 
 - [x] Read-only source review of Kahuku Resonance @ 3dbecf6 recorded in `evidence.md` (stable contact/SNY
