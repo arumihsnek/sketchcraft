@@ -1,0 +1,62 @@
+name: Pen test artifact (x64 Linux, no release)
+
+on:
+  push:
+    branches: [build/pen-x64-ec27fb07]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ec27fb0769aace339cc9b21afb11ae6fdfc181ab
+          persist-credentials: false
+      - name: Verify exact source
+        run: |
+          test "$(git rev-parse HEAD)" = ec27fb0769aace339cc9b21afb11ae6fdfc181ab
+          git status --short
+          node -p "require('./app/src-tauri/tauri.conf.json').version"
+      - name: Linux packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev libudev-dev patchelf
+      - uses: dtolnay/rust-toolchain@263313d2989f864a2b8613f97277288638e7d8f8 # rust 1.99.1 (its version branch)
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: App dependencies and UI
+        working-directory: app
+        run: |
+          npm ci --ignore-scripts
+          VITE_BUILD_ID="$(git rev-parse HEAD)" npm run build
+      - name: Test config without updater artifacts
+        run: echo '{"build":{"beforeBuildCommand":""},"bundle":{"createUpdaterArtifacts":false}}' > "$RUNNER_TEMP/tauri-test.json"
+      - name: Build x64 Linux app
+        working-directory: app
+        run: npx --no-install tauri build --config "$RUNNER_TEMP/tauri-test.json" --bundles deb,appimage -- --locked
+      - name: Collect and hash
+        run: |
+          set -euo pipefail
+          mkdir out
+          find target/release/bundle -type f \( -name '*.AppImage' -o -name '*.deb' \) -exec cp {} out/ \;
+          (cd out && sha256sum *.AppImage *.deb > SHA256SUMS)
+          {
+            echo "commit: $(git rev-parse HEAD)"
+            echo "rust: $(rustc --version)"
+            echo "node: $(node --version)"
+            echo "runner: $(uname -srmo)"
+            echo "built: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          } > out/BUILD-INFO.txt
+          cat out/BUILD-INFO.txt out/SHA256SUMS
+          ls -lh out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pen-linux-x64-ec27fb07
+          path: out/*
+          if-no-files-found: error
+          retention-days: 7
