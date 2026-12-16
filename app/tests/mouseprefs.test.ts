@@ -4,6 +4,8 @@ import { describe, expect, it } from "vitest";
 import {
   buttonAction,
   pointerDrag,
+  penBarrelCameraAction,
+  penBarrelModifier,
   cleanPrefs,
   defaultPrefs,
   dragFor,
@@ -199,32 +201,61 @@ describe("mouse settings: the one-time hint", () => {
 
 describe("pen barrel buttons", () => {
   const pointer = (pointerType: string, button: number, shiftKey = false) => ({ pointerType, button, buttons: 0, shiftKey, ctrlKey: false, metaKey: false });
-  it("orbits with a pen by default, without changing the mouse right-drag", () => {
+  it("defaults to last-tool toggle and does not orbit or pan a pen from the barrel", () => {
     const p = defaultPrefs();
-    expect(pointerDrag(p, pointer("pen", 2))).toEqual({ button: 2, action: "rotate" });
+    expect(p.penBarrel).toBe("lastTool");
+    expect(p.penEraserTip).toBe("none");
+    expect(p.penRearEraser).toBe("undo");
+    expect(p.penTouchOne).toBe("orbit");
+    expect(p.penTouchTwo).toBe("panZoom");
+    expect(p.inputDiagnostics).toBe(false);
+    expect(pointerDrag(p, pointer("pen", 2))).toEqual({ button: 2, action: null });
+    expect(pointerDrag(p, pointer("pen", 1))).toEqual({ button: 1, action: null });
     expect(pointerDrag(p, pointer("mouse", 2))).toEqual({ button: 2, action: "pan" });
-    expect(pointerDrag(p, pointer("pen", 1))).toEqual({ button: 1, action: "rotate" });
   });
-  it("supports pan and no action, modifiers, and ignores touch and the pen tip or eraser", () => {
+  it("maps explicit camera actions only, keeps pan/right and modifiers configurable, ignores touch and tip/eraser", () => {
     const p = { ...defaultPrefs(), penBarrel: "pan" as const };
     expect(pointerDrag(p, pointer("pen", 2))).toEqual({ button: 2, action: "pan" });
     expect(pointerDrag(p, pointer("pen", 2, true))).toEqual({ button: 2, action: "rotate" });
-    expect(pointerDrag({ ...p, penBarrel: "none" }, pointer("pen", 2))).toEqual({ button: 2, action: null });
+    expect(pointerDrag({ ...p, penBarrel: "orbit" }, pointer("pen", 2))).toEqual({ button: 2, action: "rotate" });
+    for (const action of ["lastTool", "undo", "add", "toggle", "subtract", "alt", "none", "menu"] as const) {
+      expect(pointerDrag({ ...p, penBarrel: action }, pointer("pen", 2))).toEqual({ button: 2, action: null });
+    }
+    expect(penBarrelModifier("add", true)).toEqual({ ctrlKey: true, shiftKey: false, altKey: false });
+    expect(penBarrelModifier("toggle", true)).toEqual({ ctrlKey: false, shiftKey: true, altKey: false });
+    expect(penBarrelModifier("subtract", true)).toEqual({ ctrlKey: true, shiftKey: true, altKey: false });
+    expect(penBarrelModifier("alt", true)).toEqual({ ctrlKey: false, shiftKey: false, altKey: true });
+    expect(penBarrelModifier("add", false)).toBeNull();
+    expect(penBarrelModifier("lastTool", true)).toBeNull();
+    expect(penBarrelCameraAction("add")).toBe("none");
     expect(pointerDrag(p, pointer("touch", 2))).toBeNull();
     expect(pointerDrag(p, pointer("pen", 0))).toBeNull();
     expect(pointerDrag(p, pointer("pen", 5))).toBeNull();
   });
-  it("maps the slot Three actually reads for a tip landing with the barrel held", () => {
+  it("does not turn a tip landing with the barrel held into a camera button", () => {
     const p = defaultPrefs();
-    expect(pointerDrag(p, { ...pointer("pen", 0), buttons: 3 })).toEqual({ button: 0, action: "rotate" });
-    expect(pointerDrag(p, { ...pointer("pen", 0), buttons: 5, ctrlKey: true })).toEqual({ button: 0, action: "pan" });
+    expect(pointerDrag(p, { ...pointer("pen", 0), buttons: 3 })).toBeNull();
+    expect(pointerDrag({ ...p, penBarrel: "orbit" }, { ...pointer("pen", 0), buttons: 3 })).toBeNull();
     expect(pointerDrag(p, { ...pointer("mouse", 0), buttons: 3 })).toBeNull();
   });
-  it("migrates older settings and persists only valid barrel actions", () => {
-    expect(cleanPrefs({ right: "none" }).penBarrel).toBe("orbit");
-    expect(cleanPrefs({ penBarrel: "invalid" }).penBarrel).toBe("orbit");
+  it("migrates legacy saved barrel orbit to last-tool while preserving explicit new orbit, pan and none", () => {
+    expect(cleanPrefs({ right: "none" }).penBarrel).toBe("lastTool");
+    expect(cleanPrefs({ penBarrel: "invalid" }).penBarrel).toBe("lastTool");
+    expect(cleanPrefs({ penBarrel: "orbit" }).penBarrel).toBe("lastTool");
+    expect(cleanPrefs({ penBarrel: "orbit", mappingVersion: 2 }).penBarrel).toBe("orbit");
+    expect(cleanPrefs({ penBarrel: "pan" }).penBarrel).toBe("pan");
+    expect(cleanPrefs({ penBarrel: "none" }).penBarrel).toBe("none");
+    for (const tip of ["none", "currentTool", "select", "hide", "eraserTool"] as const) expect(cleanPrefs({ penEraserTip: tip }).penEraserTip).toBe(tip);
+    expect(cleanPrefs({ penEraserTip: "bad" }).penEraserTip).toBe("none");
+    for (const rear of ["undo", "lastTool", "none", "menu"] as const) expect(cleanPrefs({ penRearEraser: rear }).penRearEraser).toBe(rear);
+    expect(cleanPrefs({ penRearEraser: "bad" }).penRearEraser).toBe("undo");
+    expect(cleanPrefs({ penTouchOne: "pan" }).penTouchOne).toBe("pan");
+    expect(cleanPrefs({ penTouchTwo: "rotateZoom" }).penTouchTwo).toBe("rotateZoom");
+    expect(cleanPrefs({ penTouchOne: "bad" }).penTouchOne).toBe("orbit");
+    expect(cleanPrefs({ inputDiagnostics: true }).inputDiagnostics).toBe(true);
+    expect(cleanPrefs({ inputDiagnostics: "yes" }).inputDiagnostics).toBe(false);
     const s = store();
-    const p = { ...defaultPrefs(), penBarrel: "none" as const };
+    const p = { ...defaultPrefs(), penBarrel: "none" as const, mappingVersion: 2 };
     savePrefs(p, s.write);
     expect(loadPrefs(s.read)).toEqual(p);
     expect(presetOf(p)).toBeNull();

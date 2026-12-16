@@ -95,9 +95,9 @@ New test requirements:
   modifier after blur/cancel; alternate actions configurable; no synthetic OS key events.
 - Pen selection plus touch camera (including drag box) does not accidentally change selection or commit from
   touch; reproject/freeze/commit policy covered.
-- Eraser tip contact (`button=5/buttons&32` or observed signal) default temporarily invokes Eraser tool and
-  restores prior tool with normal undo; rear button default none unless distinguishable event is observed,
-  independent mapping; no destructive hover.
+- Eraser tip contact (`button=5/buttons&32` or observed signal) defaults to None (superseded by refinement below)
+  with optional current tool/select/hide/temporary Eraser and restoration/normal undo; rear button defaults to
+  Undo preference only when a distinguishable event is observed, independent mapping; no destructive hover.
 - Unified settings sections Mouse / Trackpad / Touch / Pen, migration, validation, 16-locale parity, no
   duplicate prefs, accessible labels.
 - Chromium CDP tests plus native WebKitGTK physical/diagnostic gate; no claim of physical acceptance from

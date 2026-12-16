@@ -67,7 +67,7 @@ panel.
 **Themes…**, **Customize shortcuts…**, **3D mouse…** and **Manage plugins…**. A panel that doesn't apply to the
 workspace you are in (the Library in Layout, say) is greyed out. **Settings…** holds the things you set once: **Language**,
 **Units**, the **Theme** (it opens **Themes…**), how a selection looks (colour, edge width, face tint), the model's
-**Background** and **Face style**, **Autosave**, and buttons for **Customize workspace…**, **Mouse & trackpad…** and
+**Background** and **Face style**, **Autosave**, and buttons for **Customize workspace…**, **Mouse, trackpad & pen/touch…** and
 **Customize shortcuts…**. Changes apply at once.
 
 The **Help** menu has **Welcome…** (the start page, with your recent files and the starter models), **Learn center**,
@@ -92,32 +92,42 @@ fewer sit behind **+N more**; a double-click shows every tool, and another goes 
 Shift+swipe pans, pinch zooms. With a mouse, middle-drag orbits, right-drag
 pans, the wheel zooms. **⇧Z** fits everything in view.
 
-**With a pen**, tap with the tip to use the current tool. To move the view, hold the side button **before**
-touching down and drag. It orbits by default. Change **Pen side-button drag** to **Pan** or **Nothing** in
-**Window › Settings… › Mouse & trackpad…**. A side button reported as a right click still opens the menu
+**With a pen**, tap with the tip to use the current tool. The barrel / side button **toggles the current
+and last editing tool** once per press by default (even from a hover press), and is ignored safely while a
+shape is pending. In **Window › Settings… › Mouse, trackpad & pen/touch…** each pen input has its own action:
+the barrel can also be Undo, Ctrl-style add, Shift-style toggle, Ctrl+Shift-style subtract, Alt modifier,
+Nothing, Orbit, Pan or the context menu; the inverted eraser tip defaults to **Nothing** and can be Current
+tool, Select, Hide or temporary Eraser; the rear eraser/cap button defaults to Undo only when the app
+actually observes it as a separate signal, and the dialog and diagnostic report what has been observed.
+No action fires from hover or proximity alone. A side button reported as a right click still opens the menu
 without a drag. If the device reports a mouse instead of a pen, the mouse settings apply.
 
-Lift the pen before using two fingers to orbit or pinch to zoom. The first contact gets the view until it
-lifts. Pressing the side button during a tip stroke interrupts the drag rather than switching tools; it
-doesn't undo a click already made.
+Touch gestures over the 3D view move the camera only; they never zoom the app's menus or panels. On a touch
+screen one finger draws and two fingers move the view. Turn on **Fingers navigate the view only** in
+**Mouse, trackpad & pen/touch…** to reserve fingers for the camera: one finger orbits, two pinch, and a placed
+first corner stays put while you look around. Tap the Value box to type a measurement with the on-screen
+keyboard; tap **Enter** to apply it or **Cancel** to drop it.
 
-On a touch screen one finger draws and two fingers move the view. Turn on **Fingers navigate the view only**
-in **Mouse & trackpad…** to reserve fingers for the camera: one finger orbits, two pinch, and a placed first
-corner stays put while you look around. Tap the Value box to type a measurement with the on-screen keyboard;
-tap **Enter** to apply it or **Cancel** to drop it.
+On a pen-first tablet, turn on **Pen edits, fingers move the view (can be at the same time)** in **Mouse,
+trackpad & pen/touch…**. Fingers own the camera while the pen edits: one finger orbits and two fingers pan
+with their centroid while zooming by distance, with no twist by default (both are configurable). The pen
+keeps drawing or placing the next point even while fingers move, and a pen selection drag-box stays tied to
+the view where the pen went down. A pending Line or Rectangle anchor stays fixed in the model and its
+preview follows the camera. Touch release/cancel never commits geometry or changes selection; the pen's
+dragged release or second click confirms. Palm rejection is conservative and only acts when recent pen
+context, reliable tilt and broad contact all agree, so a deliberate finger can still be used; no OS
+palm-rejection setting is changed.
 
-On a pen-first tablet, turn on **Pen edits, fingers move the view (can be at the same time)** in **Mouse &
-trackpad…**. One finger orbits while two pan or pinch, and the pen keeps drawing or placing the next point
-even while fingers move; a pending Line or Rectangle anchor stays fixed in the model and its preview follows
-the camera. Touch release/cancel never commits geometry; the pen's dragged release or second click confirms.
-Palm rejection is conservative and only acts when recent pen context, reliable tilt and broad contact all
-agree, so a deliberate finger can still be used; no OS palm-rejection setting is changed.
+Turn on **Show input diagnostic overlay** in the Pen section to see live pointer/touch/wheel/gesture events,
+`visualViewport` scale, viewport touch-action and observed pen signals; **Copy trace** or **Save trace** keeps
+a local JSONL report to share when a device behaves unexpectedly (no network is used). Leave it off for
+normal work.
 
 On a touch-capable screen, a small toolbar above the bottom edge gives one-shot **Shift** and **Copy**
 buttons and red, green and blue axis locks. A one-shot applies to the next action; **Escape**, changing tools
-or leaving the window clears them. Turn on **Show the Commands button on touch screens** in **Mouse &
-trackpad…** for a radial menu with Undo, Redo, Zoom extents and Select. Dismissing it never clicks the model,
-and right click and the pen side button keep working as before.
+or leaving the window clears them. Turn on **Show the Commands button on touch screens** in **Mouse,
+trackpad & pen/touch…** for a radial menu with Undo, Redo, Zoom extents and Select. Dismissing it never clicks
+the model, and right click and a configured pen barrel camera drag keep working as before.
 
 **A 3D mouse (3Dconnexion SpaceMouse)** orbits, pans and zooms too, in the desktop app on macOS, Windows and Linux.
 Push or lift the cap to pan, push it away or pull it back to zoom, tilt it forward and back to orbit up and down, and

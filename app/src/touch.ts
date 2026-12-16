@@ -75,21 +75,33 @@ export class ViewportPointers {
   }
 }
 
-/** OrbitControls' touch mapping: bimanual mode reserves one finger for orbit and two for pan/pinch;
- * default touch keeps one finger as the tool and two for dolly/rotate. */
-export function touchMapping(tool: string, TOUCH: { ROTATE: number; PAN: number; DOLLY_PAN?: number; DOLLY_ROTATE: number }, navigation = false, bimanual = false) {
+/** OrbitControls' touch mapping: default touch keeps one finger as the tool and two for dolly/rotate;
+ * opt-in fingers-navigation and bimanual modes get their configured one/two-finger actions. */
+export function touchMapping(tool: string, TOUCH: { ROTATE: number; PAN: number; DOLLY_PAN?: number; DOLLY_ROTATE: number }, navigation = false, bimanual = false, one: "orbit" | "pan" | "none" = "orbit", two: "panZoom" | "rotateZoom" = "panZoom") {
   return {
-    ONE: bimanual || navigation || tool === "orbit" ? TOUCH.ROTATE : tool === "pan" ? TOUCH.PAN : (null as unknown as number),
-    TWO: bimanual ? (TOUCH.DOLLY_PAN ?? TOUCH.DOLLY_ROTATE) : TOUCH.DOLLY_ROTATE,
+    ONE: bimanual
+      ? one === "orbit" ? TOUCH.ROTATE : one === "pan" ? TOUCH.PAN : (null as unknown as number)
+      : navigation || tool === "orbit" ? TOUCH.ROTATE : tool === "pan" ? TOUCH.PAN : (null as unknown as number),
+    TWO: bimanual ? (two === "rotateZoom" ? TOUCH.DOLLY_ROTATE : (TOUCH.DOLLY_PAN ?? TOUCH.DOLLY_ROTATE)) : TOUCH.DOLLY_ROTATE,
   };
 }
 
-/** A digitizer can report the tip as the changed button with a side button already held. */
+/** A digitizer reports an inverted eraser tip through button 5 / buttons bit 32. A barrel bit held while
+ * the tip lands no longer turns the tip into a camera press: the tip still owns the tool, with the barrel
+ * available as a modifier. */
 export function contactButton(e: Pick<PointerEvent, "pointerType" | "button" | "buttons">): number {
-  if (e.pointerType !== "pen" || e.button !== 0) return e.button;
-  if (e.buttons & 32) return 5; // eraser
-  if (e.buttons & 2) return 2;
-  return e.buttons & 4 ? 1 : 0;
+  if (e.pointerType !== "pen") return e.button;
+  if (e.buttons & 32) return 5; // eraser tip
+  return e.button === 0 ? 0 : e.button;
+}
+
+/** Physical pen signal kind (tip contact, eraser tip, or barrel/button signal while hovering). */
+export function penContactKind(e: Pick<PointerEvent, "pointerType" | "button" | "buttons">): "tip" | "eraserTip" | "barrel" | "other" {
+  if (e.pointerType !== "pen") return "other";
+  if (e.button === 5 || (e.buttons & 32) !== 0) return "eraserTip";
+  if (e.button === 0) return "tip";
+  if (e.button === 1 || e.button === 2 || (e.buttons & 6) !== 0) return "barrel";
+  return "other";
 }
 
 /** A finger or pen tip can land without a preceding hover. */

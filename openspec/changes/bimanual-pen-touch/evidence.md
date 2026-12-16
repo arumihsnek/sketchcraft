@@ -27,6 +27,64 @@ did not emit `lostpointercapture` for that pen probe in this environment; the br
 capture drop and exercises the `lostpointercapture` event path separately. This is browser-level evidence,
 not digitizer/WebKitGTK proof.
 
+## Refinement automated verification (2026-12-16)
+
+Executed after implementing the physical-failure fixes and the independent pen mappings on top of
+`7692c716` / `3dcd3459`:
+
+- `cd app && npx tsc --noEmit`: passed.
+- `cd app && npm run check`: `all checks passed` (notably built-in skins/restore/plugin sandbox checks; earlier
+  broad-suite baseline failures in `community-plugins`/`flythrough`/`subdivide` are pre-existing and untouched).
+- Focused Vitest (10 files):
+  `npx vitest run --maxWorkers=1 tests/palm.test.ts tests/touch.test.ts tests/touchmods.test.ts tests/mouseprefs.test.ts tests/cage.test.ts tests/rightclick.test.ts tests/pivot.test.ts tests/wheel.test.ts tests/locale.test.ts tests/peninput.test.ts`
+  → **10 files passed, 95 tests passed**. This includes `peninput.test.ts` (editing-tool history/last-tool,
+  `PressEdge`, rear-signal vs eraser-tip distinction, pointer overrides, persisted observations), new
+  `touch.test.ts` contact kind/button cases, and `mouseprefs.test.ts` migration/default/validation coverage.
+- Browser suites (`node tools/ui-tests/run.mjs ...` on scratch bridge + Vite/Chromium):
+  `pen-input`, `touch-value`, `touch-tools`, `touch-radial`, `touch-bimanual`, `pen-mapping`, `right-click`
+  all passed after the final source changes. `gestures-and-escape` also passed earlier in the same working
+  tree before the final pen-only pointerUp guard/capture wrapper; its mouse/UI paths were not changed.
+  `pen-mapping` covers:
+  - Mouse/Trackpad/Touch/Pen sections and independent defaults/persistence in **Mouse, trackpad & pen/touch**;
+  - `.viewport`/canvas `touch-action: none`, consumed touchmove/gesturestart/ctrl-wheel defaults, opt-in
+    one-finger orbit and two-finger pan+pinch defaults with no twist, configurable rotate+zoom/pan, invariant
+    app UI CSS size and `visualViewport.scale`, accepted/rejected touch IDs + OrbitControls pointer ownership in the metadata, and local diagnostic overlay/JSONL Save-trace export;
+  - frozen pen-down selection view-projection/rect while fingers navigate the camera during a pen-held
+    selection drag-box; touch never changes selection or commits, deliberate pen release selects face 2;
+  - barrel default last-tool toggle once per explicit press (hover press), pending rectangle untouched/no
+    commit/cancel, configured Ctrl-style add modifier across hover-button transition/tip-down/up order, and
+    blur reset;
+  - inverted eraser tip default None (no selection/action), temporary Eraser with prior-tool restoration and
+    Undo, Hide with Undo restore, and rear distinct signal Undo once per press with no release/eraser-tip
+    duplicate plus settings observability text.
+- `openspec validate bimanual-pen-touch`: valid (new requirements are under ADDED Requirements).
+
+### Native investigation boundary recorded (no unverified native claim)
+
+Read-only inspection of the locally available Tauri 2.12.5, Wry 0.57.2 and webkit2gtk 2.0.2 crate sources and
+`app/src-tauri/tauri.conf.json`:
+- `app/src-tauri/tauri.conf.json` does not enable `zoomHotkeysEnabled`; Wry defaults
+  `zoom_hotkeys_enabled: false` and `back_forward_navigation_gestures: false`; Tauri injects its synthetic
+  zoom-hotkey script only when zoom hotkeys are enabled.
+- Wry's WebKitGTK backend applies `set_enable_back_forward_navigation_gestures(attributes.…)`; WebKitGTK exposes
+  `zoom_text_only`, but no portable Tauri/Wry configuration was found that disables all WebKitGTK pinch zoom
+  independently of web content. Wry's synthetic mouse-event code only scales coordinates if page zoom changed.
+- Portable fix implemented in TS/UI: viewport `touch-action: none`/`overscroll-behavior: none`, active
+  non-passive touch/gesture/ctrl-wheel default prevention, and diagnostic `visualViewport.scale`/CSS trace.
+  No Rust/native change was made and no compositor cause is claimed; physical WebKitGTK 2.54.2 verification
+  with a saved trace remains pending.
+
+### Browser simulator limitation observed (not acceptance)
+
+Chromium CDP `Input.dispatchMouseEvent` cannot express a pen eraser button: `button:'eraser'` is rejected as
+an invalid mouse button, and `button:'left', buttons:32` is delivered to DOM as `button=0, buttons=1` (CDP's
+buttons mask is normalized by the pressed button for pen). `pen-mapping` therefore dispatches explicit DOM
+`PointerEvent`s with `button=5`/`buttons=32` for eraser-tip and rear-button cases and documents this in the
+suite and `docs/dev/pen-input.md`. The unit tests cover `contactButton`/`penContactKind`/`isRearButtonSignal`.
+This is a Chromium simulator boundary, not a relaxation of WebKitGTK/real-digitizer acceptance. Earlier
+Chromium 151 findings (pen tilt delivered, touch radius→width/height 2×, explicit capture drop without
+`lostpointercapture` event) still apply.
+
 ## Final x86_64 Linux artifact
 
 - Fork-only CI builds an unsigned AppImage and deb from the final feature commit without publishing a

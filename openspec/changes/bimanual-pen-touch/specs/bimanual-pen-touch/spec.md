@@ -12,7 +12,7 @@ touch drawing/navigation behavior when it is off.
   toolbar behavior changes existing mouse or pen interactions.
 
 #### Scenario: Enable and persist opt-in
-- **WHEN** the user enables **Pen edits, fingers move the view** in **Mouse & trackpad**
+- **WHEN** the user enables **Pen edits, fingers move the view** in **Mouse, trackpad & pen/touch**
 - **THEN** the preference is saved with existing mouse preferences, sanitized by `cleanPrefs`, and shown
   checked after reload; turning it off restores default touch tools.
 
@@ -49,8 +49,10 @@ points SHALL NOT reach tool listeners and pen pointers SHALL NOT enter OrbitCont
 #### Scenario: Barrel conflicts
 - **WHEN** a pen barrel button is pressed during a tip stroke or while touch camera contacts are active in
   bimanual mode
-- **THEN** the tip stroke is interrupted without commit/menu, the barrel press does not enter the camera
-  pointer table or open a menu, and barrel drag/right-click still work when no conflicting contact is active.
+- **THEN** the default last-tool action is ignored without commit/cancel/menu while an edit is active; an
+  explicitly mapped Orbit/Pan/Menu conflict interrupts without commit/menu, the barrel press does not enter
+  the camera pointer table or open a menu, and explicit barrel drag/right-click still work when no
+  conflicting contact is active.
 
 ### Requirement: Camera preview reprojection without anchor drift
 While a line or rectangle anchor is pending and pen tip is down or hovering, camera changes SHALL recompute
@@ -108,3 +110,79 @@ manual instructions; hardware/WebKitGTK acceptance SHALL remain explicitly pendi
 - **THEN** a fork-only x86_64 Linux CI run builds an AppImage from that exact source commit, and the
   SHA-256, run URL, artifact path and manual checklist are recorded without opening an upstream PR or
   claiming physical acceptance.
+
+
+
+### Requirement: Viewport gesture isolation and page-zoom diagnosis
+Touch/gesture/wheel events over the 3D view SHALL be consumed at the viewport boundary so camera gestures
+never scale the whole app, while intentional UI scale and OS accessibility remain unaffected.
+
+#### Scenario: Two-finger pinch over the viewport
+- **WHEN** two fingers pinch or move over the 3D canvas
+- **THEN** only the 3D camera changes, `.viewport`/canvas `touch-action` is `none`, touch/gesture/ctrl-wheel
+  defaults are prevented when cancelable, and menu/panel CSS size and `visualViewport.scale` stay invariant.
+
+#### Scenario: Native boundary remains evidence-based
+- **WHEN** native WebKitGTK behavior is assessed
+- **THEN** Tauri/Wry/WebKitGTK settings and crate behavior are inspected, no unverified compositor claim or
+  global OS/driver change is made, and the opt-in diagnostic overlay can export a local JSONL trace with raw
+  pointer/touch/wheel/gesture/cancel events, `touch-action`, default prevention, `visualViewport`, camera and
+  pen observations; physical confirmation remains a human gate.
+
+### Requirement: Opt-in touch camera defaults and configuration
+In opt-in bimanual mode, default touch navigation SHALL be one-finger orbit and two-finger centroid pan +
+distance zoom simultaneously with no default twist, with configurable supported actions and unchanged
+mouse/default-touch behavior outside opt-in mode.
+
+#### Scenario: Default two-finger gesture
+- **WHEN** two accepted fingers move together or apart over the 3D view in opt-in mode
+- **THEN** centroid translation pans and distance change zooms in the same gesture without twist; one finger
+  orbits; configuring one finger to pan/none or two fingers to rotate+zoom is validated and persisted.
+
+### Requirement: Safe pen selection with concurrent touch camera
+Touch camera motion SHALL NEVER alter selection or commit geometry; box selection SHALL use an explicit
+freeze/commit policy.
+
+#### Scenario: Pen-held drag-box with fingers navigating
+- **WHEN** a pen tip is down dragging a selection box and fingers orbit/pan/zoom the camera
+- **THEN** the box selection is evaluated against the frozen pen-down view-projection and canvas rect,
+  fingers move the camera without changing selection or cancelling the box, touch release commits nothing,
+  and the deliberate pen release commits the selection from that frozen view; pen cancel discards it.
+
+### Requirement: Independent per-input pen mappings and safe triggers
+Barrel/side button, rear eraser/cap button and inverted eraser tip SHALL be independently configurable,
+validated and persisted, with no synthetic OS key events and no actions from proximity alone.
+
+#### Scenario: Barrel default last-tool toggle
+- **WHEN** the barrel makes an explicit press edge, including while hovering
+- **THEN** the current and last distinct editing tool toggle exactly once per press; repeated moves,
+  proximity and release do nothing; while a tip contact, pending operation, plugin interaction or modal is
+  active the toggle is ignored with no commit or cancellation; blur/cancel resets held state.
+
+#### Scenario: Barrel alternatives and modifier semantics
+- **WHEN** the barrel is configured to Undo, add/toggle/subtract/Alt modifier, None, Orbit, Pan or Menu
+- **THEN** modifiers apply through event-view overrides matching the app selection union (Ctrl/Alt add,
+  Shift toggle, both subtract), explicit Orbit/Pan/Menu camera/menu behavior works, and no fake OS keys are
+  dispatched.
+
+#### Scenario: Rear eraser observability and Undo
+- **WHEN** the rear button preference is Undo (default) and a distinguishable rear signal (pen button 5 with
+  eraser-tip bit 32 clear) is observed once per press
+- **THEN** Undo runs once, release and eraser-tip contact/proximity do not duplicate it, and the settings and
+  diagnostic display whether the rear button has been observed separately.
+
+#### Scenario: Inverted eraser tip actions
+- **WHEN** eraser-tip contact is detected (`button=5` or `buttons & 32`)
+- **THEN** default None swallows contact and hover with no action/selection/Undo; Current tool, Select, Hide
+  (existing Eraser hide semantics, Undo unhides) and temporary Eraser are selectable; temporary modes restore
+  the prior tool after release/cancel/capture loss and never act on hover/proximity.
+
+### Requirement: Unified persisted settings dialog
+One dialog titled **Mouse, trackpad & pen/touch** SHALL expose independent Mouse, Trackpad, Touch and Pen
+sections, validated persisted preferences, migration and 16-locale key parity.
+
+#### Scenario: Persistence and migration
+- **WHEN** preferences load from older or malformed values
+- **THEN** legacy saved barrel `orbit` migrates to `lastTool`, explicit new orbit/pan/none and valid
+  eraser/touch/diagnostic values survive or fall back safely, no duplicate keys exist, and all 16 locale
+  catalogs keep parity with accessible labels and rear-observability text.

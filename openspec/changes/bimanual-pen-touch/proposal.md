@@ -42,7 +42,8 @@ pointer arbitration, or Tauri/Wry settings. Do not claim compositor cause until 
 - Separate rear eraser button (if the device reports a distinguishable event, possibly Bluetooth/keyboard)
   from inverted eraser-tip contact (`PointerEvent.button=5/buttons=32` or observed native signal), map each
   independently. Default eraser-tip temporarily uses the existing Eraser tool with restoration and normal
-  undo; rear button default none until diagnostics identify it; avoid destructive hover.
+  undo (revised below: inverted eraser tip defaults None and rear button defaults Undo only when a distinct
+  signal is observed); avoid destructive hover.
 - Expand settings into a unified **Mouse, trackpad & pen/touch** dialog with sections Mouse / Trackpad /
   Touch / Pen, validated persisted settings, migration, 16-locale parity, clear labels, preset integration,
   configurable one/two-finger drag/pinch where sensible, and no duplicate preferences.

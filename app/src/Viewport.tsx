@@ -14,8 +14,9 @@ import * as THREE from "three";
 import type { Nav } from "./spacemouse";
 import { isRotateState, orbitPivotEnabled, pivotShift } from "./viewport/pivot";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { contactButton, refreshOnContact, touchMapping, ViewportPointers } from "./touch";
+import { contactButton, penContactKind, refreshOnContact, touchMapping, ViewportPointers } from "./touch";
 import { PalmGuard } from "./palm";
+import { isRearButtonSignal, lastToolTarget, notePenObservation, PressEdge, rememberTool, withPointerOverrides, type ToolHistory } from "./peninput";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
@@ -79,7 +80,7 @@ import type { Tool, BuildSettings, FaceStyle, Backdrop, Styles, Cam, ViewportApi
 import { stairRailingFields } from "./assemblies";
 import { newWheelMemory, wheelKind } from "./viewport/wheel";
 import { readWheelSeen, WHEEL_SEEN_KEY } from "./viewport/wheelpref";
-import { defaultPrefs, pointerDrag, HINT_KEY, shouldShowHint, touchOnly, wheelGesture } from "./viewport/mouseprefs";
+import { defaultPrefs, penBarrelCameraAction, penBarrelModifier, pointerDrag, HINT_KEY, shouldShowHint, touchOnly, wheelGesture } from "./viewport/mouseprefs";
 import { VirtualMods, withVirtualMods } from "./viewport/touchmods";
 import { areaText, dragLabel, fillRects, gridStep, groundCorners, modeLabel, roomLabel, roomMode, roomModeKey, snapRoomPoint, type Rect, type RoomMode, type RoomSnap } from "./viewport/rooms";
 
@@ -170,6 +171,10 @@ export default function Viewport(props: Props) {
   /** How many quick presses in a row (1 single, 2 double, 3 triple) and the last press */
   const clicks = useRef(1);
   const lastDown = useRef<{ t: number; x: number; y: number; button: number; pointerType: string } | null>(null);
+  const toolHist = useRef<ToolHistory>({ current: tool, last: null });
+  useEffect(() => {
+    toolHist.current = rememberTool(toolHist.current, tool);
+  }, [tool]);
   live.current = props.styles.live ? { ...props, styles } : props;
 
   const t = useRef<{
@@ -329,6 +334,21 @@ export default function Viewport(props: Props) {
   // dev builds: inspect the tool state from the console (window.__sketchcraft); the UI tests count frames drawn and,
   // in __sketchcraftRender, the triangles the current scene draws (the benchmark of #35 waits for them)
   if (import.meta.env.DEV) Object.assign(window as unknown as Record<string, unknown>, { __sketchcraft: st, __sketchcraftView: t, __sketchcraftFrames: frameWatch.current, __sketchcraftLive: live, __sketchcraftRender: liveRef, __sketchcraftApi: props.api, __sketchcraftInstExpansions: expansions });
+
+  // A production-safe read-only view state probe for the opt-in input diagnostic (dev also has __sketchcraftView).
+  useEffect(() => {
+    if (!props.mousePrefs?.inputDiagnostics) return;
+    const probe = () => {
+      const T = t.current;
+      if (!T) return null;
+      const c = T.camera;
+      return { eye: c.position.toArray(), target: T.controls.target.toArray(), zoom: c.zoom, cameraType: c.type, azimuth: T.controls.getAzimuthalAngle() };
+    };
+    (window as unknown as Record<string, unknown>).__sketchcraftCameraProbe = probe;
+    return () => {
+      delete (window as unknown as Record<string, unknown>).__sketchcraftCameraProbe;
+    };
+  }, [props.mousePrefs?.inputDiagnostics]);
 
   // ---------------------------------------------------------------- setup
   // a dimension picked or let go: its label shows it
@@ -1753,7 +1773,7 @@ export default function Viewport(props: Props) {
     // pointerDown below applies the device settings and modifiers before OrbitControls reads the button.
     const prefs = live.current.mousePrefs ?? defaultPrefs(live.current.wheelMode ?? "auto");
     const split = !!prefs.penTouchBimanual;
-    T.controls.touches = touchMapping(live.current.tool, THREE.TOUCH, !!prefs.touchNav || split, split) as typeof T.controls.touches;
+    T.controls.touches = touchMapping(live.current.tool, THREE.TOUCH, !!prefs.touchNav || split, split, prefs.penTouchOne, prefs.penTouchTwo) as typeof T.controls.touches;
   }
 
   // ---------------------------------------------------------------- helpers
@@ -4124,17 +4144,110 @@ export default function Viewport(props: Props) {
   useEffect(() => {
     const T = t.current!;
     const el = T.renderer.domElement;
+    const capturePointer = (id: number) => {
+      try {
+        el.setPointerCapture(id);
+      } catch {
+        /* pointer already released, or a synthetic diagnostic event with no active native pointer */
+      }
+    };
     const { pointers } = T;
     const gestureEvents = new WeakSet<Event>();
     let penDown: PointerEvent | null = null;
-    const modEvent = (e: PointerEvent) => withVirtualMods(e, st.current.virtual);
+    const modEvent = (e: PointerEvent) => {
+      let out: PointerEvent = withVirtualMods(e, st.current.virtual);
+      if (e.pointerType === "pen") {
+        const prefs = prefsNow();
+        const flags = penBarrelModifier(prefs.penBarrel, barrelHeld);
+        const ov: Partial<Record<"shiftKey" | "ctrlKey" | "altKey" | "metaKey" | "button" | "buttons", boolean | number>> = {};
+        if (flags) {
+          if (flags.ctrlKey) ov.ctrlKey = true;
+          if (flags.shiftKey) ov.shiftKey = true;
+          if (flags.altKey) ov.altKey = true;
+        }
+        if (eraserTipId === e.pointerId && eraserTipMode) {
+          ov.button = 0;
+          ov.buttons = 1;
+          if (eraserTipMode === "hide") ov.shiftKey = true;
+        }
+        if (Object.keys(ov).length) out = withPointerOverrides(out, ov);
+      }
+      return out;
+    };
     const palm = new PalmGuard();
     const cameraTouches = new Set<number>();
     const rejectedTouches = new Set<number>();
     const blockedIds = new Set<number>();
     let penTipId: number | null = null;
     let lastPen: { pointerId: number; clientX: number; clientY: number; button: number; buttons: number; shiftKey: boolean; altKey: boolean; ctrlKey: boolean; metaKey: boolean } | null = null;
+    const barrelEdge = new PressEdge();
+    const rearEdge = new PressEdge();
+    let barrelHeld = false;
+    let eraserTipId: number | null = null;
+    let eraserTipMode: "currentTool" | "select" | "hide" | "eraserTool" | null = null;
+    let forcedTool: Tool | null = null;
     const splitMode = () => !!live.current.mousePrefs?.penTouchBimanual;
+    const prefsNow = () => live.current.mousePrefs ?? defaultPrefs(live.current.wheelMode ?? "auto");
+    const inputProbe = () => {
+      if (!prefsNow().inputDiagnostics) return null;
+      const orbitPointers = Array.from((T.controls as unknown as { _pointers?: Iterable<number> })._pointers ?? []);
+      return {
+        acceptedTouches: [...cameraTouches],
+        rejectedTouches: [...rejectedTouches],
+        blockedIds: [...blockedIds],
+        penTipId,
+        barrelHeld,
+        eraserTipId,
+        eraserTipMode,
+        orbitPointers,
+        controlsEnabled: T.controls.enabled,
+      };
+    };
+    (window as unknown as Record<string, unknown>).__sketchcraftInputProbe = inputProbe;
+    const toolLive = (): Live => {
+      const cur = live.current;
+      return (forcedTool && cur.tool !== forcedTool ? ({ ...cur, tool: forcedTool } as unknown as Live) : (cur as Live)) as Live;
+    };
+    const idleForPenAction = () =>
+      !live.current.paused &&
+      !forcedTool &&
+      !eraserTipId &&
+      !st.current.op &&
+      !st.current.press &&
+      !st.current.pluginDown &&
+      !cageEd.current &&
+      penTipId == null &&
+      !(penDown && contactButton(penDown) !== 0 && penContactKind(penDown) !== "eraserTip");
+    const penAction = (action: string, e: PointerEvent) => {
+      if (!idleForPenAction()) return;
+      if (action === "lastTool") {
+        const target = lastToolTarget(toolHist.current, live.current.tool);
+        if (target) live.current.setTool(target as Tool);
+      } else if (action === "undo") {
+        void run({ cmd: "undo" });
+      } else if (action === "menu") {
+        openMenuAt(e.clientX, e.clientY);
+      }
+    };
+    const updatePenButtonState = (e: PointerEvent, eraserContact = false) => {
+      if (e.pointerType !== "pen") return { kind: "other" as const, rearStart: false, barrelStart: false, barrelHeld: false };
+      notePen(e);
+      if (e.tiltX !== 0 || e.tiltY !== 0) notePenObservation("tilt");
+      if (e.width > 0 && e.height > 0 && (e.width > 1 || e.height > 1)) notePenObservation("contactGeometry");
+      // An active eraser-tip release reports button 5 / buttons 0, the same shell as a rear-button press.
+      // The active eraser contact owns its release, so it must not be swallowed as a rear-button signal.
+      const rear = !eraserContact && isRearButtonSignal(e);
+      if (rear) notePenObservation("rearEraser");
+      const rearStart = rearEdge.update(e.type === "pointerdown" && rear);
+      const kind = eraserContact ? "eraserTip" : rear ? "rear" : penContactKind(e);
+      if (kind === "eraserTip") notePenObservation("eraserTip");
+      const barrelNow = (e.buttons & 2) !== 0 || (e.type === "pointerdown" && e.button === 2);
+      if (barrelNow) notePenObservation("barrel");
+      const barrelStart = barrelEdge.update(barrelNow);
+      barrelHeld = barrelNow;
+      if (barrelStart && penTipId == null) notePenObservation("barrelHover");
+      return { kind, rearStart, barrelStart, barrelHeld };
+    };
     const notePen = (e: PointerEvent) => {
       if (e.pointerType !== "pen") return;
       palm.observePen({ pointerId: e.pointerId, clientX: e.clientX, clientY: e.clientY, tiltX: e.tiltX, tiltY: e.tiltY, timeStamp: e.timeStamp, down: e.buttons !== 0, width: e.width, height: e.height, pressure: e.pressure });
@@ -4147,6 +4260,7 @@ export default function Viewport(props: Props) {
     const moveBox = ({ e, L, E, op }: MoveArgs<"box">) => {
       op.x1 = e.clientX;
       op.y1 = e.clientY;
+      op.mode = selMode(e);
       if (op.before && !boxDragged(op)) return;
       // the press became a drag: what the press selected goes back, the box decides
       if (op.before && !op.dragging) {
@@ -4764,7 +4878,7 @@ export default function Viewport(props: Props) {
         b.style.transform = `translate(${e.clientX - r.left - 30}px, ${e.clientY - r.top + 12}px)`;
         b.style.opacity = "1";
       }
-      const L = live.current;
+      const L = toolLive();
       if (st.current.space && e.buttons & 1) st.current.spaceUsed = true;
       if (L.tool === "zoom" && e.buttons & 1 && st.current.zoomY != null) {
         const dy = e.clientY - st.current.zoomY;
@@ -4772,7 +4886,8 @@ export default function Viewport(props: Props) {
         dolly(Math.exp(dy * 0.01), st.current.zoomAt ?? e);
         return;
       }
-      if (!L.scene || st.current.space || L.tool === "orbit" || L.tool === "pan" || L.tool === "zoom" || (e.buttons & 6) !== 0) return;
+      const barrelAllowsTool = e.pointerType === "pen" && !["orbit", "pan", "menu"].includes(prefsNow().penBarrel);
+      if (!L.scene || st.current.space || L.tool === "orbit" || L.tool === "pan" || L.tool === "zoom" || ((e.buttons & 6) !== 0 && !barrelAllowsTool)) return;
       const op = st.current.op;
       const lock = st.current.lock;
       const E = env();
@@ -4972,8 +5087,12 @@ export default function Viewport(props: Props) {
           L.setSel(toggle(sel, ent.kind, ent.id, selMode(e)));
         }
       }
-      st.current.op = { t: "box", x0: e.clientX, y0: e.clientY, x1: e.clientX, y1: e.clientY, mode: selMode(e), before };
-      el.setPointerCapture(e.pointerId);
+      const T0 = t.current!;
+      T0.camera.updateMatrixWorld();
+      const vp = new THREE.Matrix4().multiplyMatrices(T0.camera.projectionMatrix, T0.camera.matrixWorldInverse).toArray();
+      const rr = rect();
+      st.current.op = { t: "box", x0: e.clientX, y0: e.clientY, x1: e.clientX, y1: e.clientY, mode: selMode(e), before, viewProjection: vp, boxRect: { left: rr.left, top: rr.top, width: rr.width, height: rr.height } };
+      capturePointer(e.pointerId);
       return;
     };
     const downLine = async ({ e, E, op }: DownArgs) => {
@@ -5058,7 +5177,7 @@ export default function Viewport(props: Props) {
     const downFreehand = async ({ e, E }: DownArgs) => {
       const sn = infer(E, e, {});
       st.current.op = { t: "free", pts: [sn.p], n: drawNormal(sn), o: sn.p };
-      el.setPointerCapture(e.pointerId);
+      capturePointer(e.pointerId);
       return;
     };
     const downCircle = async ({ e, L, E, op }: DownArgs) => {
@@ -5115,7 +5234,7 @@ export default function Viewport(props: Props) {
       // joined along shared normals (#28)
       const several = sel.faces.length > 1 && sel.faces.includes(h.face.id);
       st.current.op = { t: "push", face: h.face, origin: h.point.clone(), n: V(h.face.normal), d: 0, dragged: false, keep: !several && (e.altKey || e.ctrlKey), ...(several ? { faces: [...sel.faces], individual: e.shiftKey && !e.altKey, joint: e.altKey } : {}) };
-      el.setPointerCapture(e.pointerId);
+      capturePointer(e.pointerId);
       return;
     };
     const downWallPull = async ({ e, L, op }: DownArgs) => {
@@ -5127,7 +5246,7 @@ export default function Viewport(props: Props) {
       if (!r.ok) return L.onToast(r.error ?? tl("vp.cantPullWall"), true);
       const plan = r as unknown as WallPlan;
       st.current.op = { t: "wallpull", face: plan.face, plan, origin: h.point.clone(), n: V(plan.normal), d: 0, dragged: false };
-      el.setPointerCapture(e.pointerId);
+      capturePointer(e.pointerId);
       return;
     };
     const downRoom = async (args: DownArgs) => {
@@ -5143,7 +5262,7 @@ export default function Viewport(props: Props) {
           const plan = r as unknown as WallPlan;
           if (!st.current.press) return void (await placeOpening(plan, h.point)); // already let go: it was a click
           st.current.op = { t: "wallpull", face: plan.face, plan, origin: h.point.clone(), n: V(plan.normal), d: 0, dragged: false };
-          el.setPointerCapture(e.pointerId);
+          capturePointer(e.pointerId);
           return;
         }
       }
@@ -5430,7 +5549,7 @@ export default function Viewport(props: Props) {
       const pts: [number, number, number][] = [];
       extendStroke(pts, arr(h.point), radius);
       st.current.op = { t: "vpaint", targets: [entityOf(h).id], pts, radius, erase: e.altKey };
-      el.setPointerCapture(e.pointerId);
+      capturePointer(e.pointerId);
     };
     /** Texture Paint: press on a face that wears a picture; Cmd/Ctrl-click picks up the colour under the cursor. */
     const downTPaint = async ({ e, L }: DownArgs) => {
@@ -5457,7 +5576,7 @@ export default function Viewport(props: Props) {
       const run: TPaintRun = { painter: null, tris: new Float64Array(), canvas: null, tex: null, swapped: [], ready: Promise.resolve(false), frame: 0 };
       const op: Extract<Op, { t: "tpaint" }> = { t: "tpaint", mat: hit.name, pts, radius, erase: e.altKey, run };
       st.current.op = op;
-      el.setPointerCapture(e.pointerId);
+      capturePointer(e.pointerId);
       const set = L.tpaint ?? DEFAULT_TPAINT;
       const brush = { color: L.color, opacity: set.opacity, hardness: set.hardness, erase: e.altKey, base: m.color as [number, number, number] };
       run.ready = decodePixels(m.texture.data).then(
@@ -5515,7 +5634,7 @@ export default function Viewport(props: Props) {
       const h = he == null && hg == null ? pick(e) : null;
       const ids = he != null ? curveOf(he) : hg != null ? [hg] : [];
       st.current.op = { t: "erase", ids, marked: new Set(ids), face: h && !soften ? entityOf(h).id : null, shift: e.shiftKey, soften };
-      el.setPointerCapture(e.pointerId);
+      capturePointer(e.pointerId);
       drawEraseMarks();
       return;
     };
@@ -5581,7 +5700,7 @@ export default function Viewport(props: Props) {
       // Fingers and some pens do not deliver hover before a tap. Refresh the tool's
       // inference at the actual contact point, not at a stale mouse/pen position.
       if (refreshOnContact(e)) move(e);
-      const L = live.current;
+      const L = toolLive();
       // PointerEvent.detail is 0 in Chromium (and WebView2), so count clicks here: the same place, quickly
       const now = e.timeStamp;
       const prev = lastDown.current;
@@ -5606,7 +5725,7 @@ export default function Viewport(props: Props) {
       }
       if (e.button === 0 && !st.current.space && (CAMERA_TOOLS.includes(L.tool) || (L.tool === "zoom" && e.shiftKey))) {
         const c = camTool.current;
-        el.setPointerCapture(e.pointerId);
+        capturePointer(e.pointerId);
         rememberView();
         if (L.tool === "position") {
           // stand where you click, at eye height, facing the way you were looking
@@ -5637,7 +5756,7 @@ export default function Viewport(props: Props) {
         return;
       }
       if (cageEd.current && !st.current.space && e.button === 0) {
-        el.setPointerCapture(e.pointerId);
+        capturePointer(e.pointerId);
         cageEd.current.pointerDown(e);
         return;
       }
@@ -5645,7 +5764,7 @@ export default function Viewport(props: Props) {
       if (L.tool === "zoom" && e.button === 0) {
         st.current.zoomY = e.clientY;
         st.current.zoomAt = { clientX: e.clientX, clientY: e.clientY };
-        el.setPointerCapture(e.pointerId);
+        capturePointer(e.pointerId);
         return;
       }
       if (e.button !== 0 || st.current.space || L.tool === "orbit" || L.tool === "pan" || !L.scene) return;
@@ -5654,7 +5773,7 @@ export default function Viewport(props: Props) {
       const sel = selNow();
       // remember the press: dragging and releasing finishes the shape (click-drag drawing)
       st.current.press = { x: e.clientX, y: e.clientY, fresh: !op };
-      if (["line", "rect", "circle", "polygon", "tape", "dimension", "move", "scale", "room"].includes(L.tool)) el.setPointerCapture(e.pointerId);
+      if (["line", "rect", "circle", "polygon", "tape", "dimension", "move", "scale", "room"].includes(L.tool)) capturePointer(e.pointerId);
 
       switch (L.tool) {
         case "select":
@@ -5748,7 +5867,7 @@ export default function Viewport(props: Props) {
     const up = async (e: PointerEvent) => {
       if (gestureEvents.has(e)) return;
       e = modEvent(e);
-      const L = live.current;
+      const L = toolLive();
       {
         const c = camTool.current;
         if (c.drag && e.button === 0) {
@@ -5880,12 +5999,17 @@ export default function Viewport(props: Props) {
     /** Left-to-right drag: things fully inside. Right-to-left: anything it touches. */
     function boxSelect(op: Extract<Op, { t: "box" }>): Sel {
       const s = sceneNow();
-      const cam = t.current!.camera;
-      const r = rect();
+      const r = op.boxRect ?? rect();
       if (!r.width || !r.height) return EMPTY;
       const x = (value: number) => 2 * (value - r.left) / r.width - 1;
       const y = (value: number) => 1 - 2 * (value - r.top) / r.height;
-      const viewProjection = new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+      // Selection box is frozen to the view at pen-down: finger camera motion can navigate while the pen is
+      // held without changing which faces the deliberate pen release selects.
+      const viewProjection = op.viewProjection ? new THREE.Matrix4().fromArray(op.viewProjection) : (() => {
+        const cam = t.current!.camera;
+        cam.updateMatrixWorld();
+        return new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+      })();
       return selectMarquee(s, viewProjection, {
         left: x(Math.min(op.x0, op.x1)), right: x(Math.max(op.x0, op.x1)),
         bottom: y(Math.max(op.y0, op.y1)), top: y(Math.min(op.y0, op.y1)),
@@ -6049,7 +6173,8 @@ export default function Viewport(props: Props) {
       lastDown.current = null;
       st.current.rightDown = null;
       st.current.panAt = performance.now(); // suppress a trailing contextmenu
-      if (contactButton(press) !== 0) return;
+      const pressButton = penContactKind(press) === "eraserTip" ? 0 : contactButton(press);
+      if (pressButton !== 0) return;
       if (st.current.press?.fresh && st.current.op) cancel();
       st.current.press = null;
       st.current.pluginDown = false;
@@ -6081,11 +6206,40 @@ export default function Viewport(props: Props) {
     const pointerDown = (e: PointerEvent) => {
       const prefs = live.current.mousePrefs ?? defaultPrefs(live.current.wheelMode ?? "auto");
       const split = splitMode();
-      if (split && e.pointerType === "pen") notePen(e);
+      let penSig: { kind: string; rearStart: boolean; barrelStart: boolean; barrelHeld: boolean } | null = null;
+      if (e.pointerType === "pen") {
+        penSig = updatePenButtonState(e);
+        const action = prefs.penBarrel;
+        const cameraBarrel = penBarrelCameraAction(action) !== "none";
+        if (penSig.rearStart) {
+          penAction(prefs.penRearEraser, e);
+          gestureEvents.add(e);
+          return e.stopImmediatePropagation();
+        }
+        if (penSig.kind === "eraserTip") {
+          const act = prefs.penEraserTip;
+          if (act === "none") {
+            gestureEvents.add(e);
+            return e.stopImmediatePropagation();
+          }
+          eraserTipId = e.pointerId;
+          eraserTipMode = act;
+          if (act === "select" || act === "eraserTool" || act === "hide") {
+            if (forcedTool === null) forcedTool = act === "select" ? "select" : "erase";
+          }
+        } else if (penSig.kind === "barrel") {
+          if (penSig.barrelStart) penAction(action, e);
+          if (!cameraBarrel) {
+            gestureEvents.add(e);
+            return e.stopImmediatePropagation();
+          }
+        }
+      }
       if (split && e.pointerType === "touch") {
         if (blockedIds.has(e.pointerId)) return e.stopImmediatePropagation();
         // A pen barrel camera drag or a non-pen tool contact owns the pointer world: do not mix touches.
-        if ((penDown && contactButton(penDown) !== 0) || (pointers.hasActive() && penTipId == null)) {
+        const cameraBarrelHeld = penDown && penContactKind(penDown) === "barrel" && penBarrelCameraAction(prefs.penBarrel) !== "none";
+        if (cameraBarrelHeld || (pointers.hasActive() && penTipId == null)) {
           blockedIds.add(e.pointerId);
           gestureEvents.add(e);
           return e.stopImmediatePropagation();
@@ -6122,15 +6276,16 @@ export default function Viewport(props: Props) {
         return e.stopImmediatePropagation();
       }
       if (split && e.pointerType === "pen") {
-        const btn = contactButton(e);
-        if (btn !== 0) {
+        const kind = penSig?.kind ?? "other";
+        const cameraBarrel = kind === "barrel" && penBarrelCameraAction(prefs.penBarrel) !== "none";
+        if (cameraBarrel) {
           if (cameraTouches.size > 0 || penTipId != null) {
             blockedIds.add(e.pointerId);
             gestureEvents.add(e);
             lastDown.current = null;
             return e.stopImmediatePropagation();
           }
-        } else {
+        } else if (kind === "tip" || kind === "eraserTip") {
           penTipId = e.pointerId;
           // Keep this pen pointer out of OrbitControls's pointer table while finger touches drive it.
           T.controls.enabled = false;
@@ -6141,7 +6296,7 @@ export default function Viewport(props: Props) {
         }
       }
       if (pointers.tracks(e)) interrupt(e); // a new press after a lost release
-      const button = contactButton(e);
+      const button = penSig?.kind === "eraserTip" ? 0 : contactButton(e);
       if (e.pointerType === "pen" && button !== 0 && button !== 1 && button !== 2) return e.stopImmediatePropagation();
       const start = pointers.down(e, st.current.op != null, prefs.touchNav);
       if (start === "blocked") return e.stopImmediatePropagation();
@@ -6168,7 +6323,52 @@ export default function Viewport(props: Props) {
     };
     const pointerMove = (e: PointerEvent) => {
       const split = splitMode();
-      if (split && e.pointerType === "pen") notePen(e);
+      const prefs = prefsNow();
+      if (e.pointerType === "pen") {
+        const sig = updatePenButtonState(e);
+        if (sig.kind === "rear") {
+          gestureEvents.add(e);
+          return e.stopImmediatePropagation();
+        }
+        if (sig.kind === "eraserTip" && eraserTipId !== e.pointerId) {
+          gestureEvents.add(e);
+          return e.stopImmediatePropagation();
+        }
+        // When the barrel was already down, a tip landing can arrive as a pointermove with the primary
+        // button bit instead of a second pointerdown. Re-enter the normal pen-tip down path once.
+        if ((e.buttons & 1) !== 0 && penTipId == null && !penDown && sig.kind !== "eraserTip") {
+          const synthetic = new PointerEvent("pointerdown", {
+            pointerId: e.pointerId,
+            pointerType: "pen",
+            button: 0,
+            buttons: e.buttons | 1,
+            clientX: e.clientX,
+            clientY: e.clientY,
+            shiftKey: e.shiftKey,
+            ctrlKey: e.ctrlKey,
+            altKey: e.altKey,
+            metaKey: e.metaKey,
+            pressure: e.pressure,
+            tiltX: e.tiltX,
+            tiltY: e.tiltY,
+            width: e.width,
+            height: e.height,
+            isPrimary: e.isPrimary,
+          });
+          const wasEnabled = T.controls.enabled;
+          T.controls.enabled = false;
+          try {
+            el.dispatchEvent(synthetic);
+          } finally {
+            T.controls.enabled = wasEnabled;
+          }
+          return e.stopImmediatePropagation();
+        }
+        if (sig.kind === "barrel" && sig.barrelHeld && penTipId == null && penBarrelCameraAction(prefs.penBarrel) === "none") {
+          gestureEvents.add(e);
+          return e.stopImmediatePropagation();
+        }
+      }
       if (split && e.pointerType === "touch") {
         if (rejectedTouches.has(e.pointerId) || blockedIds.has(e.pointerId)) {
           gestureEvents.add(e);
@@ -6180,12 +6380,14 @@ export default function Viewport(props: Props) {
         }
         return e.stopImmediatePropagation();
       }
-      if (split && blockedIds.has(e.pointerId)) {
+      if (blockedIds.has(e.pointerId)) {
         gestureEvents.add(e);
         return e.stopImmediatePropagation();
       }
       if (!pointers.move(e)) return e.stopImmediatePropagation();
-      if (penDown && contactButton(penDown) !== 0) {
+      const cameraBarrelAction = ["orbit", "pan", "menu"].includes(prefs.penBarrel);
+      const isBarrelPen = e.pointerType === "pen" && (penContactKind(e) === "barrel" || barrelHeld);
+      if (penDown && contactButton(penDown) !== 0 && penContactKind(penDown) !== "eraserTip") {
         gestureEvents.add(e); // still a barrel drag even if the tip is now the only button down
         const rd = st.current.rightDown;
         if (rd) {
@@ -6193,8 +6395,8 @@ export default function Viewport(props: Props) {
           rd.travel = Math.max(rd.travel, Math.hypot(e.clientX - rd.x, e.clientY - rd.y));
           if (isRightClick(rd.travel, performance.now() - rd.t)) return e.stopImmediatePropagation();
         }
-      } else if (penDown && (e.buttons & 6)) {
-        // A button added after tip-down is a move, not another press. Don't turn an edit into a drag or a click.
+      } else if (penDown && (e.buttons & 6) && cameraBarrelAction && !(isBarrelPen && !cameraBarrelAction)) {
+        // Explicit camera/menu barrel conflict: cancel the edit rather than mixing it with navigation.
         interrupt(e);
         return e.stopImmediatePropagation();
       }
@@ -6202,7 +6404,31 @@ export default function Viewport(props: Props) {
     };
     const pointerUp = (e: PointerEvent) => {
       const split = splitMode();
-      if (split && e.pointerType === "pen") notePen(e);
+      if (e.pointerType === "pen") {
+        const eraserContact = eraserTipId === e.pointerId || (!!penDown && penDown.pointerId === e.pointerId && penContactKind(penDown) === "eraserTip");
+        const sig = updatePenButtonState(e, eraserContact);
+        if (sig.kind === "rear") {
+          gestureEvents.add(e);
+          return e.stopImmediatePropagation();
+        }
+        if (eraserTipId === e.pointerId) {
+          const id = e.pointerId;
+          window.setTimeout(() => {
+            if (eraserTipId === id) {
+              eraserTipId = null;
+              eraserTipMode = null;
+              forcedTool = null;
+            }
+          }, 0);
+        }
+        const activeTipPress = penDown && penDown.pointerId === e.pointerId && contactButton(penDown) === 0 && penContactKind(penDown) === "tip";
+        if (activeTipPress && e.button !== 0) {
+          // A barrel/second-button release while the tip is still down only changes the modifier state;
+          // it must not end the active tool contact or let the browser reinterpret its release.
+          gestureEvents.add(e);
+          return e.stopImmediatePropagation();
+        }
+      }
       if (split && e.pointerType === "touch") {
         if (rejectedTouches.has(e.pointerId)) {
           rejectedTouches.delete(e.pointerId);
@@ -6224,20 +6450,22 @@ export default function Viewport(props: Props) {
         }
         return e.stopImmediatePropagation();
       }
-      if (split && blockedIds.has(e.pointerId)) {
+      if (blockedIds.has(e.pointerId)) {
         blockedIds.delete(e.pointerId);
         gestureEvents.add(e);
         return e.stopImmediatePropagation();
       }
       if (pointers.ignore(e)) gestureEvents.add(e);
       if (!pointers.up(e)) return e.stopImmediatePropagation();
+      const eraserEnding = e.pointerType === "pen" && eraserTipId === e.pointerId;
       if (split && e.pointerType === "pen" && penTipId === e.pointerId) penTipId = null;
       T.controls.enableZoom = pointers.touching() || (split && cameraTouches.size > 0);
       if (penDown) {
         const press = penDown;
         penDown = null;
+        const pressButton = penContactKind(press) === "eraserTip" ? 0 : contactButton(press);
         if (e.type === "pointercancel") cancelPen(press);
-        else if (contactButton(press) !== 0) {
+        else if (pressButton !== 0 && !eraserEnding) {
           gestureEvents.add(e);
           if (st.current.rightDown) finishRight(e);
         }
@@ -6279,6 +6507,22 @@ export default function Viewport(props: Props) {
       if (!p) return;
       move(new PointerEvent("pointermove", { pointerId: p.pointerId, pointerType: "pen", clientX: p.clientX, clientY: p.clientY, button: p.button, buttons: p.buttons, shiftKey: p.shiftKey, altKey: p.altKey, ctrlKey: p.ctrlKey, metaKey: p.metaKey }));
     };
+    // Consume touch/gesture/wheel defaults at the viewport boundary so WebKitGTK cannot page-zoom the whole
+    // app (menus included) on a two-finger pinch meant for the 3D camera. Active non-passive listeners only;
+    // intentional UI scaling and OS magnifier/accessibility elsewhere are untouched.
+    const blockTouch = (e: TouchEvent) => {
+      if (e.cancelable) e.preventDefault();
+    };
+    const blockGesture = (e: Event) => e.preventDefault();
+    const blockCtrlWheel = (e: WheelEvent) => {
+      if (e.ctrlKey) e.preventDefault();
+    };
+    el.addEventListener("touchstart", blockTouch, { passive: false });
+    el.addEventListener("touchmove", blockTouch, { passive: false });
+    el.addEventListener("gesturestart", blockGesture, { passive: false } as AddEventListenerOptions);
+    el.addEventListener("gesturechange", blockGesture, { passive: false } as AddEventListenerOptions);
+    el.addEventListener("gestureend", blockGesture);
+    el.parentElement?.addEventListener("wheel", blockCtrlWheel, { passive: false });
     T.controls.addEventListener("change", reprojectPenPreview);
     el.addEventListener("pointerdown", pointerDown, true);
     el.addEventListener("pointermove", pointerMove, true);
@@ -6305,10 +6549,25 @@ export default function Viewport(props: Props) {
       rejectedTouches.clear();
       blockedIds.clear();
       penTipId = null;
+      barrelEdge.reset();
+      rearEdge.reset();
+      barrelHeld = false;
+      if (eraserTipId !== null) {
+        if (st.current.op) cancel();
+        eraserTipId = null;
+        eraserTipMode = null;
+        forcedTool = null;
+      }
       palm.reset();
     };
     window.addEventListener("blur", onBlur);
     return () => {
+      el.removeEventListener("touchstart", blockTouch);
+      el.removeEventListener("touchmove", blockTouch);
+      el.removeEventListener("gesturestart", blockGesture as EventListener);
+      el.removeEventListener("gesturechange", blockGesture as EventListener);
+      el.removeEventListener("gestureend", blockGesture);
+      el.parentElement?.removeEventListener("wheel", blockCtrlWheel);
       T.controls.removeEventListener("change", reprojectPenPreview);
       el.removeEventListener("pointerdown", pointerDown, true);
       el.removeEventListener("pointermove", pointerMove, true);
@@ -6326,6 +6585,7 @@ export default function Viewport(props: Props) {
       window.removeEventListener("keydown", key);
       window.removeEventListener("keyup", key);
       window.removeEventListener("blur", onBlur);
+      if ((window as unknown as Record<string, unknown>).__sketchcraftInputProbe === inputProbe) delete (window as unknown as Record<string, unknown>).__sketchcraftInputProbe;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

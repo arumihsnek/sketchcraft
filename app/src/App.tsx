@@ -111,6 +111,7 @@ import { menusFor } from "./menumodel";
 import type { WheelMode } from "./viewport/wheel";
 import { loadPrefs, savePrefs, type MousePrefs } from "./viewport/mouseprefs";
 import { MouseDialog } from "./mousedialog";
+import { InputDiagnostic } from "./inputdiag";
 import { buildMenuActions, type MenuCtx } from "./menuactions";
 import { AboutDialog } from "./about";
 import { openLink } from "./links";
@@ -2802,6 +2803,7 @@ function ModelingApp() {
         {showKeys && <ShortcutSheet onClose={() => setShowKeys(false)} onCustomize={() => (setShowKeys(false), setShowKeyEditor(true))} />}
         {showKeyEditor && <ShortcutEditor onClose={() => setShowKeyEditor(false)} />}
         {showMouse && <MouseDialog prefs={mousePrefs} onChange={setMousePrefs} onClose={() => setShowMouse(false)} />}
+        <InputDiagnostic enabled={mousePrefs.inputDiagnostics} />
         {mouseHint && (
           <div className="mouse-hint" role="status">
             <span>{tr("mouse.hint")}</span>

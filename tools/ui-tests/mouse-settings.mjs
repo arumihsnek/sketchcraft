@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Mouse & trackpad settings (#402): a SketchUp user wants two-finger scroll to zoom. Wheel events are dispatched over
+// Mouse, trackpad & pen/touch settings (#402): a SketchUp user wants two-finger scroll to zoom. Wheel events are dispatched over
 // the 3D view (deltaMode, Shift, Ctrl for a pinch) and the camera is checked: zoom, orbit or pan, as the preset says.
 // Runs on the browser engine, no bridge (docs/dev/building.md):
 //   SKETCHCRAFT_DEV_PORT=8271 SKETCHCRAFT_ENGINE=wasm SKETCHCRAFT_DOC=/tmp/x node tools/ui-tests/mouse-settings.mjs
@@ -96,9 +96,9 @@ const turned = (a, c) => Math.abs(c.az - a.az);
   await p.getByRole('menuitem', { name: 'View', exact: true }).click();
   await p.getByRole('menuitem', { name: 'Scroll wheel' }).hover();
   await p.getByRole('menuitem', { name: 'Customize…' }).click();
-  await p.getByRole('dialog', { name: 'Mouse & trackpad' }).waitFor();
-  check(true, 'View › Scroll wheel › Customize… opens Mouse & trackpad');
-  const dlg = p.getByRole('dialog', { name: 'Mouse & trackpad' });
+  await p.getByRole('dialog', { name: 'Mouse, trackpad & pen/touch' }).waitFor();
+  check(true, 'View › Scroll wheel › Customize… opens Mouse, trackpad & pen/touch');
+  const dlg = p.getByRole('dialog', { name: 'Mouse, trackpad & pen/touch' });
   check((await dlg.getByRole('radio', { name: 'SketchCraft', exact: true }).getAttribute('aria-checked')) === 'true', 'the default settings read as the SketchCraft preset');
   if (SHOTS) await p.screenshot({ path: `${SHOTS}/mouse-settings-default.png` });
 
@@ -203,7 +203,7 @@ const turned = (a, c) => Math.abs(c.az - a.az);
   await p.getByRole('menuitem', { name: 'View', exact: true }).click();
   await p.getByRole('menuitem', { name: 'Scroll wheel' }).hover();
   await p.getByRole('menuitem', { name: 'Customize…' }).click();
-  const dlg = p.getByRole('dialog', { name: 'Mouse & trackpad' });
+  const dlg = p.getByRole('dialog', { name: 'Mouse, trackpad & pen/touch' });
   await dlg.getByLabel(/^Middle-drag/).selectOption('pan');
   await dlg.getByLabel(/^Shift \+ middle-drag/).selectOption('orbit');
   await dlg.getByLabel(/^Right-drag/).selectOption('none');
@@ -249,8 +249,8 @@ const turned = (a, c) => Math.abs(c.az - a.az);
 {
   const { p, ctx, wheel } = await open();
   await wheel({ deltaY: 6, deltaX: 14 });
-  await p.locator('.mouse-hint').getByRole('button', { name: 'Mouse & trackpad settings…' }).click();
-  check((await p.getByRole('dialog', { name: 'Mouse & trackpad' }).count()) === 1, 'the hint opens the settings');
+  await p.locator('.mouse-hint').getByRole('button', { name: 'Mouse, trackpad & pen/touch settings…' }).click();
+  check((await p.getByRole('dialog', { name: 'Mouse, trackpad & pen/touch' }).count()) === 1, 'the hint opens the settings');
   await ctx.close();
 }
 

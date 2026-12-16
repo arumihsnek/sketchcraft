@@ -73,7 +73,7 @@ try {
     await p.getByRole('menuitem', { name: 'View', exact: true }).click();
     await p.getByRole('menuitem', { name: 'Scroll wheel' }).hover();
     await p.getByRole('menuitem', { name: 'Customize…' }).click();
-    const dlg = p.getByRole('dialog', { name: 'Mouse & trackpad' });
+    const dlg = p.getByRole('dialog', { name: 'Mouse, trackpad & pen/touch' });
     const cb = dlg.getByLabel('Pen edits, fingers move the view (can be at the same time)');
     assert.equal(await cb.isChecked(), false, 'bimanual mode is opt-in');
     await cb.check();
@@ -218,7 +218,15 @@ try {
   assert.ok(await until(async () => (await scene()).edgeList.length === 0), 'one Undo removes the line');
   console.log('ok   line anchor invariant and preview reprojection while pen tip stays down');
 
-  // ---- 3. Barrel conflict during tip stroke: cancels stroke, no commit/menu; touch camera conflict does not mix pointers.
+  // ---- 3. Explicit camera/barrel conflict during tip stroke cancels preview safely (no commit/menu); touch camera conflict does not mix pointers.
+  await p.getByRole('menuitem', { name: 'View', exact: true }).click();
+  await p.getByRole('menuitem', { name: 'Scroll wheel' }).hover();
+  await p.getByRole('menuitem', { name: 'Customize…' }).click();
+  {
+    const dlg = p.getByRole('dialog', { name: 'Mouse, trackpad & pen/touch' });
+    await dlg.getByLabel('Pen barrel / side button').selectOption('orbit');
+    await dlg.getByRole('button', { name: 'Close' }).click();
+  }
   await fresh();
   await p.keyboard.press('r');
   await p.waitForFunction(() => window.__sketchcraftLive.current.tool === 'rect');
@@ -233,7 +241,7 @@ try {
   await wait(150);
   assert.equal(await p.locator('.menu-scrim .menu').count(), 0, 'barrel during a tip stroke opens no menu');
   assert.equal((await scene()).faces.length, 0, 'barrel during a tip stroke commits no geometry');
-  assert.equal((await opInfo()), null, 'barrel during a tip stroke cancels the unfinished preview');
+  assert.equal(await opInfo(), null, 'explicit camera barrel during a tip stroke cancels the unfinished preview without commit');
   await pen('mouseReleased', 'left', 0, c1x, c1y);
   // A fresh pen stroke still works afterwards.
   await pen('mousePressed', 'left', 1, c0x, c0y);
@@ -265,7 +273,7 @@ try {
   assert.equal(await p.locator('.menu-scrim .menu').count(), 1, 'right click still opens the menu in bimanual mode');
   await p.keyboard.press('Escape');
   await wait(120);
-  console.log('ok   barrel conflicts cancel/no-menu, touch camera stays owned, right click and barrel navigation intact');
+  console.log('ok   barrel conflicts cancel without commit/menu, touch camera stays owned, right click and configured barrel navigation intact');
 
   // ---- 3b. Pen pointer cancellation and lost capture discard a fresh preview without commit.
   await fresh();

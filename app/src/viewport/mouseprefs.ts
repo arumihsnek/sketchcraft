@@ -9,6 +9,11 @@ import { WHEEL_MODES, type WheelKind, type WheelMode } from "./wheel";
 export type ScrollAction = "zoom" | "orbit" | "pan";
 export type PinchAction = "zoom" | "off";
 export type DragAction = "orbit" | "pan" | "none";
+export type PenBarrelAction = "lastTool" | "undo" | "add" | "toggle" | "subtract" | "alt" | "none" | "orbit" | "pan" | "menu";
+export type RearEraserAction = "undo" | "lastTool" | "none" | "menu";
+export type EraserTipAction = "none" | "currentTool" | "select" | "hide" | "eraserTool";
+export type PenTouchOne = "orbit" | "pan" | "none";
+export type PenTouchTwo = "panZoom" | "rotateZoom";
 
 export interface ScrollSet {
   /** scroll with no key held */
@@ -31,8 +36,20 @@ export interface MousePrefs {
   shiftMiddle: DragAction;
   /** a right-drag; a right click still opens the menu */
   right: DragAction;
-  /** a pen barrel-button drag; a short right click still opens the menu */
-  penBarrel: DragAction;
+  /** pen barrel/side button while held: additive modifier by default, camera/menu only if chosen */
+  penBarrel: PenBarrelAction;
+  /** inverted eraser-tip contact mapping (default none pending physical feedback) */
+  penEraserTip: EraserTipAction;
+  /** rear eraser/cap button mapping; Undo only fires if a distinguishable event is observed */
+  penRearEraser: RearEraserAction;
+  /** opt-in bimanual-mode one-finger camera action */
+  penTouchOne: PenTouchOne;
+  /** opt-in bimanual-mode two-finger camera action */
+  penTouchTwo: PenTouchTwo;
+  /** opt-in on-screen input diagnostic overlay */
+  inputDiagnostics: boolean;
+  /** preference schema marker for migrating old pen barrel defaults */
+  mappingVersion: number;
   /** fingers only move the view; off keeps one-finger tools and two-finger navigation */
   touchNav: boolean;
   /** show a dedicated Commands button for the optional radial menu on touch screens */
@@ -60,7 +77,13 @@ const DEFAULTS: Omit<MousePrefs, "device"> = {
   middle: "orbit",
   shiftMiddle: "pan",
   right: "pan",
-  penBarrel: "orbit",
+  penBarrel: "lastTool",
+  penEraserTip: "none",
+  penRearEraser: "undo",
+  penTouchOne: "orbit",
+  penTouchTwo: "panZoom",
+  inputDiagnostics: false,
+  mappingVersion: 2,
   touchNav: false,
   radialMenu: false,
   penTouchBimanual: false,
@@ -104,6 +127,11 @@ export function presetOf(p: MousePrefs): PresetId | null {
 
 const SCROLL: readonly ScrollAction[] = ["zoom", "orbit", "pan"];
 const DRAG: readonly DragAction[] = ["orbit", "pan", "none"];
+export const PEN_BARREL_ACTIONS: readonly PenBarrelAction[] = ["lastTool", "undo", "add", "toggle", "subtract", "alt", "none", "orbit", "pan", "menu"];
+export const REAR_ERASER_ACTIONS: readonly RearEraserAction[] = ["undo", "lastTool", "none", "menu"];
+export const ERASER_TIP_ACTIONS: readonly EraserTipAction[] = ["none", "currentTool", "select", "hide", "eraserTool"];
+export const PEN_TOUCH_ONE: readonly PenTouchOne[] = ["orbit", "pan", "none"];
+export const PEN_TOUCH_TWO: readonly PenTouchTwo[] = ["panZoom", "rotateZoom"];
 
 function scrollSet(v: unknown, fallback: ScrollSet): ScrollSet {
   const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
@@ -115,7 +143,14 @@ function scrollSet(v: unknown, fallback: ScrollSet): ScrollSet {
 export function cleanPrefs(v: unknown, device: WheelMode = "auto"): MousePrefs {
   const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
   const d = DEFAULTS;
-  const drag = (k: "middle" | "shiftMiddle" | "right" | "penBarrel") => (DRAG.includes(o[k] as DragAction) ? (o[k] as DragAction) : d[k]);
+  const drag = (k: "middle" | "shiftMiddle" | "right") => (DRAG.includes(o[k] as DragAction) ? (o[k] as DragAction) : d[k]);
+  const legacy = o.mappingVersion !== 2;
+  let penBarrel = PEN_BARREL_ACTIONS.includes(o.penBarrel as PenBarrelAction) ? (o.penBarrel as PenBarrelAction) : d.penBarrel;
+  // The previous saved default was orbit; it caused unwanted hover orbit on real pens. Migrate that legacy
+  // value to the additive default; explicit pan/none survive, and orbit can now be chosen again in settings.
+  if (legacy && (o.penBarrel === "orbit" || o.penBarrel === "add")) penBarrel = "lastTool";
+  const eraser = (v: unknown, fallback: EraserTipAction): EraserTipAction => (ERASER_TIP_ACTIONS.includes(v as EraserTipAction) ? (v as EraserTipAction) : fallback);
+  const rear = (v: unknown, fallback: RearEraserAction): RearEraserAction => (REAR_ERASER_ACTIONS.includes(v as RearEraserAction) ? (v as RearEraserAction) : fallback);
   const speed = typeof o.zoomSpeed === "number" && Number.isFinite(o.zoomSpeed) ? Math.min(SPEED_RANGE[1], Math.max(SPEED_RANGE[0], o.zoomSpeed)) : d.zoomSpeed;
   return {
     device: (WHEEL_MODES as readonly string[]).includes(o.device as string) ? (o.device as WheelMode) : device,
@@ -125,7 +160,13 @@ export function cleanPrefs(v: unknown, device: WheelMode = "auto"): MousePrefs {
     middle: drag("middle"),
     shiftMiddle: drag("shiftMiddle"),
     right: drag("right"),
-    penBarrel: drag("penBarrel"),
+    penBarrel,
+    penEraserTip: eraser(o.penEraserTip, d.penEraserTip),
+    penRearEraser: rear(o.penRearEraser, d.penRearEraser),
+    penTouchOne: PEN_TOUCH_ONE.includes(o.penTouchOne as PenTouchOne) ? (o.penTouchOne as PenTouchOne) : d.penTouchOne,
+    penTouchTwo: PEN_TOUCH_TWO.includes(o.penTouchTwo as PenTouchTwo) ? (o.penTouchTwo as PenTouchTwo) : d.penTouchTwo,
+    inputDiagnostics: typeof o.inputDiagnostics === "boolean" ? o.inputDiagnostics : d.inputDiagnostics,
+    mappingVersion: 2,
     touchNav: typeof o.touchNav === "boolean" ? o.touchNav : d.touchNav,
     radialMenu: typeof o.radialMenu === "boolean" ? o.radialMenu : d.radialMenu,
     penTouchBimanual: typeof o.penTouchBimanual === "boolean" ? o.penTouchBimanual : d.penTouchBimanual,
@@ -225,12 +266,26 @@ export function buttonAction(p: MousePrefs, button: 1 | 2, shift: boolean): Drag
   return shift ? p.shiftMiddle : p.middle;
 }
 
-/** Mouse and pen use OrbitControls' mouse path; touch has its own gestures. A pen's
- * barrel button is normally reported as button 2, but some devices report middle. */
+/** Camera drag only for mouse buttons or a pen barrel explicitly mapped to orbit/pan. */
+export function penBarrelCameraAction(action: PenBarrelAction): DragAction {
+  return action === "orbit" || action === "pan" ? action : "none";
+}
+
+/** Modifier flags a held pen barrel applies to app pointer handling (no OS key events are synthesized). */
+export function penBarrelModifier(action: PenBarrelAction, held: boolean): { ctrlKey: boolean; shiftKey: boolean; altKey: boolean } | null {
+  if (!held) return null;
+  if (action === "add") return { ctrlKey: true, shiftKey: false, altKey: false };
+  if (action === "toggle") return { ctrlKey: false, shiftKey: true, altKey: false };
+  if (action === "subtract") return { ctrlKey: true, shiftKey: true, altKey: false };
+  if (action === "alt") return { ctrlKey: false, shiftKey: false, altKey: true };
+  return null;
+}
+
+/** Mouse uses OrbitControls' mouse path as before; pen barrel enters it only when explicitly mapped to orbit/pan. */
 export function pointerDrag(p: MousePrefs, e: Pick<PointerEvent, "pointerType" | "button" | "buttons" | "shiftKey" | "ctrlKey" | "metaKey">) {
   const button = contactButton(e);
   if ((e.pointerType !== "mouse" && e.pointerType !== "pen") || (button !== 1 && button !== 2)) return null;
-  const action = e.pointerType === "pen" ? p.penBarrel : buttonAction(p, button, e.shiftKey);
+  const action = e.pointerType === "pen" ? penBarrelCameraAction(p.penBarrel) : buttonAction(p, button, e.shiftKey);
   // Three reads the changed button, not the held buttons.
   return { button: e.button, action: dragFor(action, e.shiftKey || e.ctrlKey || e.metaKey) };
 }

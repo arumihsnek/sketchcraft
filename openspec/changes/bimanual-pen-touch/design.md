@@ -8,7 +8,7 @@ belong in this change. The existing default `ViewportPointers` path stays the be
 
 ## Opt-in
 
-`MousePrefs.penTouchBimanual` (boolean, default `false`) is exposed in **Mouse & trackpad** as
+`MousePrefs.penTouchBimanual` (boolean, default `false`) is exposed in **Mouse, trackpad & pen/touch** as
 **Pen edits, fingers move the view** (localized in all 16 locale files) and saved with the existing
 preference migration (`cleanPrefs` defaults/sanitizes, presets preserve false). It implies fingers are
 camera-only in this mode (same anchor-preserving semantics as `touchNav`), and enables concurrent pen tool

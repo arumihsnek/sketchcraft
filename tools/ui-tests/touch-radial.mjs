@@ -51,10 +51,11 @@ try {
   await p.getByRole('menuitem', { name: 'View', exact: true }).click();
   await p.getByRole('menuitem', { name: 'Scroll wheel' }).hover();
   await p.getByRole('menuitem', { name: 'Customize…' }).click();
-  const dlg = p.getByRole('dialog', { name: 'Mouse & trackpad' });
+  const dlg = p.getByRole('dialog', { name: 'Mouse, trackpad & pen/touch' });
   const setting = dlg.getByLabel('Show the Commands button on touch screens');
   assert.equal(await setting.isChecked(), false);
   await setting.check();
+  await dlg.getByLabel('Pen barrel / side button').selectOption('orbit');
   await dlg.getByRole('button', { name: 'Close' }).click();
   assert.equal(await p.locator('.radial-open').isVisible(), true, 'enabling the setting shows the Commands button');
 
@@ -99,7 +100,7 @@ try {
   assert.equal(await p.evaluate(() => window.__sketchcraft.current.op), null, 'a later Escape still cancels the tool operation');
   console.log('ok   dismissing the radial menu never issues a tool click');
 
-  // Existing right-click menu and pen barrel drag still work while the optional button is enabled.
+  // Existing right-click menu and an explicitly configured pen barrel orbit still work while the optional button is enabled.
   await p.mouse.click(x, y, { button: 'right' });
   await p.waitForSelector('.menu-scrim .menu');
   assert.equal(await p.locator('.menu-scrim .menu').count(), 1, 'right click still opens the context menu');
@@ -113,7 +114,7 @@ try {
   await pen('mouseMoved', 'none', 2, 80);
   await pen('mouseReleased', 'right', 0, 80);
   await wait(150);
-  assert.ok(Math.abs((await angle()) - before) > 0.05, 'pen barrel drag still orbits');
+  assert.ok(Math.abs((await angle()) - before) > 0.05, 'configured pen barrel drag still orbits');
   assert.equal(await p.locator('.menu-scrim .menu').count(), 0, 'pen barrel drag opens no menu');
   assert.deepEqual(errors, []);
   console.log('ok   right click and pen barrel navigation are unchanged');

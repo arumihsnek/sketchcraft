@@ -533,3 +533,64 @@
     top: 0;
   }
 }
+
+/* The 3D view owns touch gestures: never let a pinch over the viewport become WebKitGTK page zoom. */
+.viewport,
+.viewport canvas {
+  touch-action: none;
+  overscroll-behavior: none;
+}
+
+/* Opt-in physical input diagnostic overlay (inputdiag.tsx): reads events locally, never blocks them. */
+.input-diag {
+  position: fixed;
+  top: 58px;
+  right: 12px;
+  z-index: 45;
+  width: min(380px, calc(100vw - 24px));
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  font-size: 11px;
+  line-height: 1.35;
+  pointer-events: auto;
+
+  .diag-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 4px;
+  }
+  .diag-count {
+    font-variant-numeric: tabular-nums;
+    color: var(--muted);
+  }
+  .diag-meta {
+    color: var(--muted);
+    margin-bottom: 2px;
+    overflow-wrap: anywhere;
+  }
+  .diag-last {
+    max-height: 150px;
+    overflow: auto;
+    margin: 6px 0;
+    padding: 6px;
+    background: var(--bg);
+    border-radius: 6px;
+    font: 10px/1.3 ui-monospace, monospace;
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
+  .diag-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .diag-status {
+    margin-top: 4px;
+    color: var(--muted);
+  }
+}

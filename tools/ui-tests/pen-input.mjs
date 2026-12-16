@@ -50,15 +50,16 @@ try {
     await p.getByRole('menuitem', { name: 'View', exact: true }).click();
     await p.getByRole('menuitem', { name: 'Scroll wheel' }).hover();
     await p.getByRole('menuitem', { name: 'Customize…' }).click();
-    const dlg = p.getByRole('dialog', { name: 'Mouse & trackpad' });
-    await dlg.getByLabel('Pen side-button drag').selectOption(value);
+    const dlg = p.getByRole('dialog', { name: 'Mouse, trackpad & pen/touch' });
+    await dlg.getByLabel('Pen barrel / side button').selectOption(value);
     await dlg.getByRole('button', { name: 'Close' }).click();
   };
 
+  await setting('orbit');
   const start = await view();
   await drag();
   const orbited = await view();
-  assert.ok(Math.abs(start.angle - orbited.angle) > 0.05, 'pen orbits by default');
+  assert.ok(Math.abs(start.angle - orbited.angle) > 0.05, 'pen orbits when barrel action orbit is selected');
   await p.mouse.move(x, y);
   await p.mouse.down({ button: 'right' });
   await p.mouse.move(x + 80, y);
@@ -67,7 +68,7 @@ try {
   await setting('pan');
   const before = await view();
   await drag();
-  assert.ok(pans(before, await view()), 'pen pans');
+  assert.ok(pans(before, await view()), 'pen pans when barrel action pan is selected');
   const clickAt = await view();
   await pen('mousePressed', 'right', 2);
   await pen('mouseMoved', 'none', 2, 3);
@@ -82,11 +83,19 @@ try {
   assert.ok(unchanged(still, await view()), 'Nothing leaves the camera still');
   await pen('mousePressed', 'right', 2);
   await pen('mouseReleased', 'right', 0);
-  await menu.waitFor(); // Nothing disables only the drag
-  console.log('ok   pen orbit, mouse pan, pen pan and Nothing, right click');
-
+  assert.equal(await menu.count(), 0, 'Nothing disables barrel action');
+  await setting('menu');
+  await pen('mousePressed', 'right', 2);
+  await pen('mouseReleased', 'right', 0);
+  await menu.waitFor();
+  assert.equal(await menu.count(), 1, 'Menu action opens the context menu once');
+  await p.keyboard.press('Escape');
+  await menu.waitFor({ state: 'hidden' });
+  await setting('orbit');
   await p.reload();
   await p.waitForFunction(() => window.__sketchcraftLive?.current.scene && window.__sketchcraftView?.current);
+  console.log('ok   explicit pen orbit/pan/menu/none, mouse pan, right click');
+
   await p.keyboard.press('r');
   await p.waitForFunction(() => window.__sketchcraftLive.current.tool === 'rect');
   const idle = () => p.evaluate(() => !window.__sketchcraft.current.op && !window.__sketchcraft.current.press && !window.__sketchcraft.current.rightDown);
@@ -101,7 +110,7 @@ try {
   await pen('mouseReleased', 'right', 0, 80);
   assert.deepEqual(errors, [], 'a finger during a pen drag must not enter OrbitControls');
   assert.ok(await idle(), 'the finger did not start a rectangle');
-  assert.ok(unchanged(a, await view()), 'Nothing survives reload');
+  assert.ok(Math.abs((await view()).angle - a.angle) > 0.05, 'explicit barrel orbit drag still orbits and touch does not add a stray tool');
 
   await touch('touchStart', -60);
   await touch('touchStart', -60, 60);
@@ -169,7 +178,7 @@ try {
     await p.getByRole('menuitem', { name: 'View', exact: true }).click();
     await p.getByRole('menuitem', { name: 'Scroll wheel' }).hover();
     await p.getByRole('menuitem', { name: 'Customize…' }).click();
-    const dlg = p.getByRole('dialog', { name: 'Mouse & trackpad' });
+    const dlg = p.getByRole('dialog', { name: 'Mouse, trackpad & pen/touch' });
     const cb = dlg.getByLabel('Fingers navigate the view only (tap to draw when off)');
     if ((await cb.isChecked()) !== on) await cb.click();
     await dlg.getByRole('button', { name: 'Close' }).click();

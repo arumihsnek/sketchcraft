@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { ViewportPointers, touchMapping, refreshOnContact } from "../src/touch";
+import { ViewportPointers, touchMapping, refreshOnContact, contactButton, penContactKind } from "../src/touch";
 
 const touch = (id: number) => ({ pointerId: id, pointerType: "touch" });
 const TOUCH = { ROTATE: 0, PAN: 1, DOLLY_PAN: 2, DOLLY_ROTATE: 3 };
@@ -90,6 +90,8 @@ it("orbits and zooms with two fingers; one finger moves the camera only with Orb
   expect(touchMapping("pan", TOUCH).ONE).toBe(TOUCH.PAN);
   expect(touchMapping("line", TOUCH, true)).toEqual({ ONE: TOUCH.ROTATE, TWO: TOUCH.DOLLY_ROTATE });
   expect(touchMapping("line", TOUCH, false, true)).toEqual({ ONE: TOUCH.ROTATE, TWO: TOUCH.DOLLY_PAN });
+  expect(touchMapping("line", TOUCH, false, true, "pan", "rotateZoom")).toEqual({ ONE: TOUCH.PAN, TWO: TOUCH.DOLLY_ROTATE });
+  expect(touchMapping("line", TOUCH, false, true, "none", "panZoom")).toEqual({ ONE: null, TWO: TOUCH.DOLLY_PAN });
 });
 
 it("refreshes the snapped position on a pen tip contact even without prior hover", () => {
@@ -98,6 +100,23 @@ it("refreshes the snapped position on a pen tip contact even without prior hover
   expect(refreshOnContact({ ...mouse, button: 0, buttons: 1 })).toBe(false);
   expect(refreshOnContact({ ...pen, button: 2, buttons: 2 })).toBe(false);
   expect(refreshOnContact({ ...pen, button: 5, buttons: 32 })).toBe(false);
-  expect(refreshOnContact({ ...pen, button: 0, buttons: 3 })).toBe(false);
-  expect(refreshOnContact({ ...pen, button: 0, buttons: 32 })).toBe(false);
+  expect(refreshOnContact({ ...pen, button: 0, buttons: 3 })).toBe(true); // tip with barrel held stays a tool contact
+  expect(refreshOnContact({ ...pen, button: 0, buttons: 32 })).toBe(false); // eraser tip
+  expect(refreshOnContact({ ...pen, button: 5, buttons: 1 })).toBe(false);
+});
+
+it("classifies pen tip, eraser tip and barrel contact without turning a held barrel tip into a camera button", () => {
+  const pen = { pointerType: "pen" };
+  expect(contactButton({ ...pen, button: 0, buttons: 1 })).toBe(0);
+  expect(contactButton({ ...pen, button: 0, buttons: 3 })).toBe(0); // barrel held during tip contact
+  expect(contactButton({ ...pen, button: 0, buttons: 32 })).toBe(5);
+  expect(contactButton({ ...pen, button: 5, buttons: 32 })).toBe(5);
+  expect(contactButton({ ...pen, button: 5, buttons: 0 })).toBe(5);
+  expect(penContactKind({ ...pen, button: 0, buttons: 1 })).toBe("tip");
+  expect(penContactKind({ ...pen, button: 0, buttons: 3 })).toBe("tip");
+  expect(penContactKind({ ...pen, button: 5, buttons: 32 })).toBe("eraserTip");
+  expect(penContactKind({ ...pen, button: 0, buttons: 32 })).toBe("eraserTip");
+  expect(penContactKind({ ...pen, button: 2, buttons: 2 })).toBe("barrel");
+  expect(penContactKind({ ...pen, button: 1, buttons: 4 })).toBe("barrel");
+  expect(penContactKind({ pointerType: "touch", button: 0, buttons: 1 })).toBe("other");
 });
