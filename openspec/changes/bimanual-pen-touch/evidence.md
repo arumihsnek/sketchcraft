@@ -47,3 +47,17 @@ compositor-suppressed input boundary, palm after/before pen, thumb/finger near p
 left/right mirrored handedness and screen rotation, continuous pen+finger contact, confirmation/Undo,
 barrel conflicts and cancellation/capture loss. External Kahuku instrument evidence at commit `3dbecf6`
 is cited as design input, not as proof of DOM/WebKit delivery.
+
+
+## Physical acceptance result (2026-12-16)
+
+Physical acceptance **failed** on Kahuku with artifact `pen-linux-x64-8b52d8b3` (source `8b52d8b3`,
+downloaded at `/home/julio/Downloads/pen-linux-x64-8b52d8b3`). Julio reported: (1) fingers cannot navigate
+while pen tip is down selecting; (2) fingers do not navigate the 3D view; two-finger pinch scales the entire
+app including menus; (3) thumb/barrel causes orbit during hover, unwanted; (4) wants barrel configurable
+modifier e.g. Ctrl additive selection; (5) rear eraser button/hover and inverted eraser tip separately
+mappable; (6) wants unified Mouse, trackpad & pen/touch settings with per-input mappings. Environment:
+x86_64 GNOME Wayland, WebKitGTK 2.54.2, GNOME accessibility screen-magnifier-enabled=false read-only
+verified, stock 0.3.19 untouched. Root cause not yet proven; do not claim compositor cause before native
+event trace. This supersedes earlier "pending" wording: physical retest remains required after diagnostic
+and fixes; earlier Chromium tests are not physical acceptance.

@@ -69,3 +69,36 @@
 6. Barrel during stroke/touch; right click; pen barrel navigation with no conflict; cancel and capture loss.
 7. Record exact OS/compositor/WebKitGTK version and any compositor-suppressed pointer stream. Physical acceptance
    stays pending until this checklist is run by the human at Kahuku.
+
+
+## Revision 2026-12-16 — physical failure diagnostics and new regressions
+
+Physical failure observed by Julio on Kahuku with `pen-linux-x64-8b52d8b3`:
+(1) fingers cannot navigate while pen tip is down selecting; (2) fingers do not navigate the 3D view and
+two-finger pinch scales entire app including menus; (3) thumb/barrel causes orbit during hover; (4) wants
+barrel configurable modifier e.g. Ctrl additive selection; (5) rear eraser button/hover and inverted eraser
+tip separately mappable; (6) unified Mouse, trackpad & pen/touch settings with per-input mappings.
+Environment: x86_64 GNOME Wayland, WebKitGTK 2.54.2, GNOME accessibility screen-magnifier-enabled=false
+read-only verified, stock 0.3.19 untouched, artifact at `/home/julio/Downloads/pen-linux-x64-8b52d8b3`.
+Compositor cause not claimed; native trace required.
+
+New test requirements:
+- Opt-in diagnostic records real WebKitGTK pointer/touch/wheel/gesture/cancel events, `touch-action`,
+  default prevention, `visualViewport` scale/WebView zoom vs camera, pen hover/contact/chords, simultaneous
+  fingers; local trace export works; disabled by default.
+- Viewport gesture consumption: two-finger pinch over 3D view changes camera only; window/menu CSS scale
+  and `visualViewport.scale` stay invariant in Chromium and native GTK; intentional UI scale unaffected.
+- Opt-in defaults: one finger orbit; two fingers centroid pan + distance zoom simultaneously; no default
+  twist; configurable actions validate/migrate/persist.
+- Pen hover produces no selection/camera/destructive action; barrel default additive selection ("Ctrl-style"
+  matching actual app selection semantics) across hover-button transition and tip-down/up order; no stuck
+  modifier after blur/cancel; alternate actions configurable; no synthetic OS key events.
+- Pen selection plus touch camera (including drag box) does not accidentally change selection or commit from
+  touch; reproject/freeze/commit policy covered.
+- Eraser tip contact (`button=5/buttons&32` or observed signal) default temporarily invokes Eraser tool and
+  restores prior tool with normal undo; rear button default none unless distinguishable event is observed,
+  independent mapping; no destructive hover.
+- Unified settings sections Mouse / Trackpad / Touch / Pen, migration, validation, 16-locale parity, no
+  duplicate prefs, accessible labels.
+- Chromium CDP tests plus native WebKitGTK physical/diagnostic gate; no claim of physical acceptance from
+  Chromium or injected evdev.

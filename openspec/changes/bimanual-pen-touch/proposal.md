@@ -1,56 +1,64 @@
-# Bimanual pen editing and touch camera navigation
+# Bimanual pen editing and touch camera navigation (superseded physical assumptions)
 
 ## Why
 
-SketchCraft already has pen editing, mouse navigation, and touch navigation, plus the opt-in `touchNav`
-and touch modifier/Value/radial features. On a pen-first tablet (Surface Go 3 / Surface Pen class) the
-person can steady or move the view with the non-dominant hand while the pen keeps editing, but the current
-`ViewportPointers` arbiter allows only one device owner at a time. A finger is rejected while a pen tip is
-down, and a finger camera gesture cancels or blocks pen work. The OS/browser may also deliver a resting
-palm as a touch pointer, which can drive the camera during pen work.
+SketchCraft's first bimanual increment (`5be42ec0` code, artifact source `8b52d8b3`) passed Chromium CDP
+tests but **failed physical acceptance on Kahuku** (Surface Go 3 / Surface Pen, x86_64 GNOME Wayland,
+WebKitGTK 2.54.2, GNOME accessibility `screen-magnifier-enabled=false` read-only, stock 0.3.19 untouched;
+artifact `pen-linux-x64-8b52d8b3` at `/home/julio/Downloads/pen-linux-x64-8b52d8b3`). User-reported failures
+supersede earlier hardware assumptions:
 
-Existing camera/snap code already keeps anchors in world space and OrbitControls can navigate while an
-operation is pending, so this change is an opt-in ownership and conservative input-classification change in
-TypeScript — not a Rust geometry, sandbox, or driver change.
+1. Fingers cannot navigate while the pen tip is down selecting.
+2. Fingers do not navigate the 3D view; two-finger pinch scales the **entire app including menus**.
+3. Thumb/barrel button causes orbit during hover, unwanted.
+4. Wants barrel as a configurable modifier, e.g. Ctrl additive selection.
+5. Rear eraser button/hover and inverted eraser-tip contact separately mappable.
+6. Wants a unified **Mouse, trackpad & pen/touch** settings dialog with per-input mappings.
+
+We do not yet know whether these come from WebKitGTK/Wayland event delivery, page-zoom/gesture consumption,
+pointer arbitration, or Tauri/Wry settings. Do not claim compositor cause until traced with native events.
 
 ## What Changes
 
-- Add an opt-in bimanual mode (off by default) where **fingers move the camera and the pen edits**, including
-  **at the same time** while a line/rectangle anchor is pending and while the pen tip stays physically down.
-- Split pointer ownership explicitly: tool ownership (pen/mouse) and camera ownership (touch) are separate.
-  OrbitControls receives only touch pointers for the touch gesture in this mode; pen pointers never enter its
-  pointer table. Default mouse and default touch behavior remain untouched when the option is off.
-- Recompute line/rectangle previews from the fixed world anchor when the camera moves, without moving the
-  anchor, committing geometry, adding undo steps, or jumping the camera on transition.
-- Define explicit pen confirmation/release semantics: release commits a moved drag once; a stationary tip
-  release leaves the operation pending; touch release/cancel never confirms geometry; pen cancellation or
-  lost capture discards a fresh preview without commit; barrel conflicts block camera/menu as specified.
-- Add a conservative, tilt-aware palm classifier for touch contacts in bimanual mode. It combines pen/tip/hover
-  position and recent history, tilt magnitude/direction (azimuth/altitude with sign, axis and rotation
-  verification; near-vertical/missing/stale/noisy tilt disables the zone cue), contact shape/motion relative
-  to the viewport, and confidence. It rejects only when multiple independent cues agree, fails open when
-  geometry or tilt is missing/unreliable, preserves accepted contacts and thumbs/deliberate fingers, and
-  never promotes a rejected contact mid-contact. No raw evdev thresholds are copied into CSS units and no OS
-  palm-rejection or raw evdev bridge is introduced.
-- Record OpenSpec artifacts and deterministic unit + CDP integration regressions, and publish an unsigned
-  x86_64 Linux CI AppImage built from the final feature commit for physical testing at Kahuku. Hardware /
-  WebKitGTK calibration and physical acceptance remain a human gate; Chromium and injected evdev are not
-  proof of physical DOM/WebKit delivery.
+- Update this OpenSpec change first with actual user-reported failures and revised requirements; prior
+  Chromium-only evidence is not physical acceptance.
+- Add an opt-in **on-screen diagnostic** (and/or isolated native WebKitGTK probe) that records real
+  pointer/touch/wheel/gesture/cancel events, `touch-action`, default/passive prevention, `visualViewport`
+  scale, WebView zoom vs camera state, pen proximity/contact/selection chords and simultaneous fingers, with
+  local trace export. No global OS/compositor/driver changes, no privileged raw evdev bridge.
+- Make viewport gesture consumption isolate 3D camera gestures from browser/WebView page zoom so UI scale
+  remains invariant (including menus); preserve intentional UI scale/accessibility elsewhere. Inspect and
+  use native Tauri/Wry/WebKitGTK gesture controls only where needed and portable.
+- In opt-in pen mode defaults: one finger orbits; two fingers use centroid translation pan + distance
+  change zoom simultaneously; no default twist. Make supported actions configurable while preserving
+  existing mouse and default touch semantics.
+- Make pen selection (including drag-box) coexist with touch camera safely: define preview/box reproject or
+  freeze/commit policy with no accidental selection changes.
+- Map the pen barrel button while held to **Ctrl-style additive selection** by default (inspect existing
+  selection semantics: `Alt/Ctrl` adds, `Shift` toggles, etc.; label truthfully), including hover-to-button
+  transitions and tip-down/up ordering, with no action from hover alone and no stuck modifier after
+  blur/cancel. Keep configurable alternate actions (none, Shift, Ctrl, Alt, orbit, pan, contextual/radial
+  where feasible) without synthesizing fake OS key events.
+- Separate rear eraser button (if the device reports a distinguishable event, possibly Bluetooth/keyboard)
+  from inverted eraser-tip contact (`PointerEvent.button=5/buttons=32` or observed native signal), map each
+  independently. Default eraser-tip temporarily uses the existing Eraser tool with restoration and normal
+  undo; rear button default none until diagnostics identify it; avoid destructive hover.
+- Expand settings into a unified **Mouse, trackpad & pen/touch** dialog with sections Mouse / Trackpad /
+  Touch / Pen, validated persisted settings, migration, 16-locale parity, clear labels, preset integration,
+  configurable one/two-finger drag/pinch where sensible, and no duplicate preferences.
+- Commit/push only to the fork feature branch, build the final x86_64 AppImage with the existing fork-only CI
+  mechanism, verify source commit and SHA-256, and provide isolated Kahuku instructions. No upstream PR/merge
+  or stock install; Kahuku has only 3.3 GB free and no local heavyweight Rust build is performed.
+- No speculative palm tuning before actual native events. If WebKit/libinput suppresses touches, isolate the
+  exact boundary and deliver a diagnostic artifact rather than claiming success.
 
 ## Discipline Skills
 
-`doubt-driven-review` (pointer ownership and palm classification cross-boundary decision before it stands),
-`systematic-debugging` (mixed-device/capture failures during implementation), `performance-optimization`
-(avoid hot-path regressions in pointer-move reprojection).
+`doubt-driven-review`, `systematic-debugging`, `observability-instrumentation`, `performance-optimization`.
 
-## Evidence and boundaries
+## Evidence levels and boundary
 
-- External hardware evidence (provided by Julio; Kahuku instrument repo commit `3dbecf6`):
-  `tools/duo-instrument/README.md` + `run-duo-instrument.sh` (independent raw evdev streams),
-  `tools/mapping_lab/sensors.py` (independent tilt/contact/pressure readers),
-  `docs/phase2.3-input-contract-decision.md` (finger raw major/minor 5/5 vs palm-inclusive 8/6),
-  `docs/phase2-real-trace-baseline.md` (5 fingers / 6 palm-inclusive slots), `docs/input-contract.md`
-  (candidate cues; no aggressive filtering before traces). These raw thresholds are evidence only and are
-  not copied into CSS or DOM units.
-- No global OS palm rejection, no privileged raw evdev bridge, no driver/installation changes, no stock
-  app/CLI replacement, no upstream PR or merge before physical validation.
+- User-reported physical failure on Kahuku is recorded above as the authoritative observed result.
+- Chromium CDP tests are browser-level only, not digitizer/WebKitGTK proof.
+- Native WebKitGTK/Wayland physical retest remains a human gate; the deliverable includes a diagnostic and
+  fixed build, not a claim of hardware acceptance.

@@ -32,3 +32,29 @@
       download artifact and update TESTING.md exact run/checksum/manual checklist.
 - [ ] Record pending human gate: physical pen/touch calibration on Kahuku (WebKitGTK 2.54.2, GNOME Wayland, stock 0.3.19 untouched),
       tilt sign/axis verification, compositor input boundary, palm/pen acceptance. Do not claim physical acceptance.
+
+
+## Revision 2026-12-16 — physical acceptance failures (supersedes prior acceptance assumptions)
+
+- [x] Record user-reported physical failures and updated OpenSpec artifacts before code changes.
+- [ ] Native WebKitGTK/Wry investigation: touch/pointer/gesture/page-zoom handling, touch-action, passive/
+      default prevention, visualViewport/WebView zoom vs camera; no unproven compositor claim.
+- [ ] Opt-in on-screen diagnostic panel with local trace export (pointer/touch/wheel/gesture/cancel, pen
+      hover/contact/chords, simultaneous fingers, touch-action/prevented, visualViewport scale, OrbitControls).
+- [ ] Viewport gesture consumption fix: isolate 3D camera from page/WebView zoom; UI/menus scale invariant;
+      preserve intentional UI scale/accessibility; native Tauri/Wry/WebKitGTK handling where needed.
+- [ ] Opt-in gesture defaults/config: one-finger orbit; two-finger centroid pan + distance zoom, no twist;
+      configurable actions; existing mouse/default touch untouched.
+- [ ] Selection + touch camera: pen held/selection/drag-box coexist safely; reproject/freeze/commit policy;
+      no accidental selection changes.
+- [ ] Barrel modifier: default Ctrl-style additive multi-select matching actual selection semantics; hover
+      transitions/tip order; hover alone no action; reset on blur/cancel; configurable alternates; no fake
+      OS key events.
+- [ ] Eraser separation: inverted eraser tip default temporary Eraser tool with restoration/undo; rear button
+      default none until identified; independent mapping; no destructive hover.
+- [ ] Unified Mouse / Trackpad / Touch / Pen settings dialog, validated persisted settings, migration, 16
+      locale parity, preset integration, configurable touch mappings, no duplicate prefidences.
+- [ ] Unit + Chromium CDP regressions (selection+touch, no page zoom, hover/chord/barrel modifier, eraser
+      mapping, defaults/settings migration/locales); native WebKitGTK diagnostic/physical gate remains human.
+- [ ] Commit/push only fork feature branch; build final x86_64 AppImage via fork-only CI, verify source/SHA,
+      update TESTING.md and report exact artifact/diagnostic instructions; no upstream PR/merge/stock install.

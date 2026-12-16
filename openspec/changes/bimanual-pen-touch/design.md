@@ -82,3 +82,67 @@ Pure module `app/src/palm.ts` (no DOM) with `PalmGuard` per-contact decisions an
 
 - New checkbox uses existing `.field.check` dialog pattern; localized label, no raw units in UI.
 - Radial/value/modifier toolbar behavior from prior commits remains unchanged.
+
+
+## Revision 2026-12-16 — physical acceptance failure on Kahuku
+
+The earlier automated-only assumptions above are superseded by physical reports. Artifact source
+`8b52d8b3` (downloaded by Julio as `pen-linux-x64-8b52d8b3`) failed on x86_64 GNOME Wayland, WebKitGTK
+2.54.2, with GNOME `screen-magnifier-enabled=false` verified read-only and stock 0.3.19 untouched.
+
+Observed user-reported failures: (1) fingers cannot navigate while pen tip is down selecting; (2) fingers do
+not navigate the 3D view and two-finger pinch scales the entire app including menus; (3) thumb/barrel causes
+orbit during hover; (4) barrel should be a configurable modifier (e.g. Ctrl-style additive selection);
+(5) rear eraser button/hover and inverted eraser tip need independent mappings; (6) unified Mouse, trackpad
+& pen/touch settings with per-input mappings are requested. Root cause is not yet established; compositor
+cause must not be claimed until native events are traced.
+
+### Diagnostic first
+
+Add an opt-in on-screen diagnostic panel (off by default) capturing `pointerdown/move/up/cancel`, raw
+`pointerType`, `pointerId`, `button/buttons`, `tiltX/Y`, `width/height`, `pressure`, `isPrimary`, wheel
+events (delta/mode/ctrlKey), `touchstart/touchmove/touchend/touchcancel` with passive/prevented status,
+`gesturestart/change/end`, `touch-action` computed style, `visualViewport.scale/width`, window zoom/camera
+state, pen hover vs tip/chord state, accepted/rejected touch IDs, and OrbitControls pointer IDs/state. Panel
+has Copy/Save local trace (JSONL, no network) for physical reports. The diagnostic is the first artifact for
+Kahuku to isolate whether WebKitGTK/Wayland delivers the expected events, suppresses them, or the app
+misroutes/zooms them.
+
+### Viewport gesture consumption and UI scale
+
+Canvas keeps `touch-action: none`; also prevent default on touch/gesture events at the viewport boundary
+and on non-passive wheel/touch listeners where needed, and inspect WebKitGTK/Wry settings (page zoom,
+gesture handling, touch events, zoom hotkeys). Pinch/pan over the viewport must drive only the 3D camera
+via our handlers/OrbitControls; menus and UI CSS scale must remain unchanged. Preserve intentional UI scale
+(phone UI size, browser accessibility zoom outside viewport) and OS screen magnifier; no global GTK/WebKit
+setting changes. If WebKitGTK consumes pinch before DOM, isolate native boundary and propose a portable
+Tauri/Wry/WebKitGTK configuration/code fix only.
+
+### Opt-in gesture defaults
+
+In pen/touch opt-in mode: one finger orbits; two fingers simultaneously pan by centroid translation and
+zoom by distance change (no default twist). Supported actions configurable (one-finger orbit/pan/none,
+two-finger pan+zoom/rotate options) with persisted validated settings. Existing mouse/default touch
+semantics stay unchanged when opt-in is off.
+
+### Selection + touch and pen buttons
+
+Pen hover must not select, drag, orbit or change modifiers. Barrel held (pointer button 2 / buttons bit 2)
+in opt-in mode defaults to Ctrl-style additive selection by default, including hover-then-press and
+tip-down/up order; use the app's actual selection modifier union (inspect `Ctrl/Meta/Alt/Shift` semantics and
+label truthfully; no fake keyboard events). No stuck modifier after blur/cancel/up; configurable alternate
+barrel actions (none, additive/Ctrl, Alt, Shift, orbit, pan, contextual/radial where feasible). Pen selection
+while fingers move the camera must preserve selection/box behavior safely: define whether box/preview
+reprojects from fixed world anchor or freezes during camera gesture, and never commit or alter selection from
+deliberate touch camera input.
+
+Rear eraser button is separate from inverted eraser tip (`button=5`/`buttons&32` or native observed signal).
+Both map independently; default eraser tip temporarily switches to existing Eraser tool and restores the
+previous tool afterward (normal undo); rear button defaults none until diagnostic identifies its event
+(possibly keyboard/Bluetooth). No destructive hover.
+
+### Unified settings
+
+One dialog **Mouse, trackpad & pen/touch** with Mouse / Trackpad / Touch / Pen sections, no duplicate
+preferences; migrate existing `sketchcraft.mouse` and touchNav/radial/bimanual settings; validate persisted
+values; all 16 locale files; presets integrate cleanly and device-specific overrides remain inspectable.
