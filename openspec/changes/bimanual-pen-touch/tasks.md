@@ -28,7 +28,7 @@
 
 ## Artifact and acceptance
 - [x] Commit logical changes to fork `feature/pen-pointer-input` only; no upstream PR/merge.
-- [ ] Build final x86_64 Linux AppImage through fork-only CI mechanism from final feature SHA; verify SHA-256,
+- [x] Build final x86_64 Linux AppImage through fork-only CI mechanism from final feature SHA; verify SHA-256,
       download artifact and update TESTING.md exact run/checksum/manual checklist.
 - [ ] Record pending human gate: physical pen/touch calibration on Kahuku (WebKitGTK 2.54.2, GNOME Wayland, stock 0.3.19 untouched),
       tilt sign/axis verification, compositor input boundary, palm/pen acceptance. Do not claim physical acceptance.
