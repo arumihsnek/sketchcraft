@@ -150,3 +150,103 @@ pan/zoom still does not work. Exported diagnostic JSONL: 4001 records = 1 meta +
 Root cause at DOM boundary: touchscreen camera handling relied on PointerEvents/OrbitControls; WebKitGTK
 delivers these contacts via TouchEvent only. Prior Chromium PointerEvent tests missed this path. Physical
 acceptance remains failed until corrected TouchEvent path is retested on Kahuku.
+
+
+## Physical failure #2 implementation and source-review evidence (2026-12-16)
+
+### TouchEvent canonical camera and diagnostics v2 (implemented)
+
+- `app/src/touchgesture.ts`: pure `TouchGestureController` with stable contact identifiers, coherent
+  active-contact snapshots, `changedTouches` merge, 1→2→1 re-anchoring without jumps, CSS-pixel orbit
+  (`yaw=-2π·dx/height`, `pitch=2π·dy/height`), pan+pinch distance-ratio zoom simultaneously with no twist,
+  configurable `orbit/pan/none` and `panZoom/rotateZoom`, zoomSpeed, missing-geometry-tolerant contact sample
+  conversion, and `touchCameraOwner` selecting `touch-events` vs `pointer` vs `default`.
+- `app/src/Viewport.tsx`: in opt-in camera modes (`touchNav` or `penTouchBimanual`) when TouchEvent exists,
+  TouchEvent is the single camera owner: OrbitControls `touches` are both null; touch PointerEvents and
+  touch-generated compatibility mouse (`sourceCapabilities.firesTouchEvents` or during active contact) are
+  swallowed before tools/controls; recent/active touch compatibility wheel is ignored after preventing its
+  default; direct camera helpers (`orbitRad`, new `panCamera` matching OrbitControls pan, `dolly`) call
+  `camera.updateMatrixWorld()` + `controls.update()` so preview reprojection sees current camera state;
+  updates are coalesced into one rAF frame and flushed on end/cancel/blur; window touch move/end/cancel
+  listeners are installed only during an active gesture for outside release; blur/cancel reset all state,
+  cameraTouches and pending deltas. Existing pointer fallback and default touch mode/tool path are preserved.
+  PalmGuard consumes Touch.radiusX/Y converted to width/height (2×radius, CSS pixels); missing radius/force
+  yields width/height 0 and fails open (no palm tuning).
+- `app/src/inputdiag.tsx` v2: window-capture recording + window-bubble finish (no microtask before downstream
+  listeners), records handler `preventedInHandler`, final `defaultPrevented`/`preventedAfter`, path/handler,
+  active ids, per-event deltas; meta includes counts, retained `lifecycle` (max 1000 start/end entries not
+  lost to 4000-event ring buffer), build version/build id/user agent, effective prefs, touch gesture stats
+  (frames, counts, active/rejected ids, pending, last camera delta and apply ms, suppressed pointer/compat
+  counts), visualViewport/canvas touch-action/camera/pen observations. Overlay shows chosen path/counts/
+  camera delta/build; attach at window bubble avoids per-event timers and keeps overhead bounded.
+- Tauri/Wry/WebKitGTK native investigation remains as recorded above; no Rust/native/OS change and no
+  privileged evdev bridge. Honest harness limitation: this environment has Chromium, not WebKitGTK 2.54.2;
+  `tools/ui-tests/touch-webevents.mjs` dispatches real DOM `Touch`/`TouchEvent` objects only (no fabricated
+  PointerEvents) plus trusted CDP touch for both-event dedup; physical WebKitGTK acceptance remains failed
+  until Julio retests the new artifact and returns its JSONL trace.
+
+### Trace prevention timing (root cause of old `preventedAfter=false`)
+
+The old diagnostic recorded a TouchEvent at window capture and scheduled `queueMicrotask` to fill
+`preventedAfter`/`defaultPrevented`. A microtask scheduled there can run before later listeners in the same
+event dispatch (after the window-capture callback returns), so `false` in the exported old trace was not
+reliable evidence that `preventDefault` failed at the canvas. v2 instead records `preventedInHandler` inside
+the actual canvas handler (`__sketchcraftHandled`) and final `defaultPrevented`/`preventedAfter` at window
+bubble after target listeners. Tests assert both are true for TouchEvent start/move/end and that dispatchEvent
+returns false for cancelable touch events.
+
+### Source review — Kahuku Resonance repo @ `3dbecf6` (read-only, reuse ideas only)
+
+Verified repo `/home/julio/code/kahuku-friction-resonance` at `3dbecf6` (no code copied and no Kahuku device
+changes):
+- `tools/duo-instrument/run-duo-instrument.sh`: independent evdev touch frame stream -> normalize -> OSC and
+  stylus stream separately; `tools/mapping_lab/sensors.py` SensorHub has independent nonblocking reader
+  threads, tracks slot/tracking_id, and publishes coherent `SYN_REPORT` snapshots; consumer aggregates
+  separately. Adopted as design input: stable contact identities, coherent per-frame snapshots and frame
+  coalescing in our TouchEvent controller (camera applies one frame delta, not per alternating
+  `changedTouches`), plus replay/trace-first validation.
+- `docs/phase2-real-trace-baseline.md`: five concurrent real fingers (six contacts including palm);
+  `docs/input-contract.md` separates contact geometry from pressure, raw touch major/minor finger bounds
+  0..5 vs palm 8/6, no `ABS_MT_PRESSURE`, and explicitly forbids treating raw evdev units as CSS pixels. Our
+  palm classifier keeps viewport-relative CSS geometry and fails open on missing geometry/tilt; no raw evdev
+  units used.
+- Legacy decoder bug found in `tools/stylus-capture/stylus_capture.py` and `tools/mapping_lab/sensors.py`:
+  both define `BTN_STYLUS=0x146` and `BTN_STYLUS2=0x14b`; current Kahuku
+  `/usr/include/linux/input-event-codes.h` has `BTN_STYLUS=0x14b`, `BTN_STYLUS2=0x14c`,
+  `BTN_TOOL_RUBBER=0x141`, `BTN_TOUCH=0x14a`. `tools/stylus-capture/stylus_test_suite.py` uses correct
+  values. Captured `full-test_20260611_175024` (5414 frames) contains real `tool_rubber` transitions,
+  pressure 0..4095, tiltX 0..3642, tiltY -1532..2577 in raw hundredths-degree units, and "btn_stylus2"
+  transitions that under the corrected codes are kernel `BTN_STYLUS` — no proof of a distinct rear click.
+  This is recorded for button diagnosis only; we did not copy the incorrect constants, add raw evdev access,
+  or change the rear-button default assumption (observability remains explicit and socket/Bluetooth signals
+  are recorded by diagnostics, not assumed).
+- Duo README proves simultaneous injected events and Julio reports historical physical concurrence; there is
+  no shared-clock physical trace yet proving pen+finger concurrency in WebKitGTK. The current WebKitGTK
+  trace proves real two-finger DOM TouchEvent contacts, so the portable TouchEvent adapter/one canonical
+  camera state remains the priority; no compositor cause is claimed for captured gestures and no
+  pen+touch/pen identity is inferred from that touch-only retained trace.
+- If physical retest still misses native pen data, the bounded next diagnostic is a read-only comparison of
+  available GTK/WebKit event traces against existing-permission Resonance evdev captures (explicit human
+  review of any raw-device bridge/permission change; no OS/compositor/driver modifications).
+
+### Automated verification for failure #2 changes (executed)
+
+- `cd app && npx tsc --noEmit`: passed.
+- `cd app && npm run check`: `all checks passed`.
+- Focused Vitest (11 files, 100 tests passed): includes new `tests/touchgesture.test.ts` replaying
+  `tests/fixtures/webkitgtk-touch-replay.ts` (real anchors/count structure from the WebKitGTK trace, linear
+  synthetic intermediate coordinates where the prompt did not include every raw move; no fabricated
+  PointerEvents), 1→2→1 no-jump, CSS pixels/no DPR, missing geometry fail-open, action mappings and pointer
+  fallback owner selection.
+- Browser suites post-change: `pen-input`, `touch-value`, `touch-tools`, `touch-radial`, `touch-bimanual`,
+  `pen-mapping`, `touch-webevents`, `right-click` all passed on scratch bridge + Vite/Chromium. New
+  `touch-webevents` covers TouchEvent-only one-finger orbit + real canvas prevention; two-finger centroid
+  pan+pinch ratio zoom simultaneously/no twist/four alternating changedTouches coalesced into 1 frame;
+  1→2→1 re-anchoring no jumps; cancel/outside release/blur reset; missing radius/force fail-open; trusted CDP
+  both-event dedup (one delta, touch pointers suppressed); compat mouse/wheel suppression; 4000-event ring
+  buffer start/end lifecycle retention; separate real pen tool + TouchEvent-only camera anchor/reproject/
+  commit/Undo; diagnostics build/path/effectivePrefs/lifecycle/preventedInHandler/preventedAfter/camera deltas.
+- `touch-bimanual` section 1 now uses an Iso (non-pole) view so finger orbit actually tilts the camera and
+  preview reprojection is geometrically non-degenerate; top-view test geometry had depended on the old stale
+  camera-matrix preview behavior.
+- `openspec validate bimanual-pen-touch`: valid.

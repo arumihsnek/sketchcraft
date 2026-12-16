@@ -88,17 +88,21 @@
 ## Revision 2026-12-16 — WebKitGTK TouchEvent-only physical failure #2
 
 - [x] Record exact physical failure and diagnostic JSONL counts in OpenSpec/evidence before code.
-- [ ] Pure TouchEvent gesture controller: stable identifiers, changedTouches individually, 1→2→1 no jumps,
+- [x] Pure TouchEvent gesture controller: stable identifiers, changedTouches individually, 1→2→1 no jumps,
       one finger orbit, two-finger centroid pan + distance ratio zoom simultaneously, no twist default,
       mapping prefs, CSS pixels, coalesced frame updates, release/outside/cancel/blur reset.
-- [ ] Single owner/dedup: opt-in TouchEvent controller disables OrbitControls touch mapping and suppresses
+- [x] Single owner/dedup: opt-in TouchEvent controller disables OrbitControls touch mapping and suppresses
       duplicate touch PointerEvents/compatibility mouse camera/tool handling; pointer-only fallback and
       default touch mode/pen/mouse/trackpad preserved.
-- [ ] Prevention audit: non-passive canvas/viewport touch/gesture/ctrl-wheel prevention; diagnostic records
+- [x] Prevention audit: non-passive canvas/viewport touch/gesture/ctrl-wheel prevention; diagnostic records
       preventedInHandler + post-dispatch state; verify canvas target and duplicate handling.
-- [ ] Diagnostics v2: chosen path, effective prefs, build identity, counts/active touch ids, camera deltas,
+- [x] Diagnostics v2: chosen path, effective prefs, build identity, counts/active touch ids, camera deltas,
       concise start/end lifecycle retained across ring buffer truncation, bounded overhead/frame timing.
-- [ ] Deterministic replay fixture from real WebKitGTK sequence + both-event dedup tests + CDP integration +
+- [x] Deterministic replay fixture from real WebKitGTK sequence + both-event dedup tests + CDP integration +
       real pen+finger workflow checks; honest native WebKitGTK harness limitation documented.
 - [ ] Implement, run tsc/check/focused unit/CDP suites, commit/push fork only, build corrected x86_64 AppImage
       via fork-only CI, verify source/SHA/TESTING.md; physical gate remains failed pending Julio retest.
+
+- [x] Read-only source review of Kahuku Resonance @ 3dbecf6 recorded in `evidence.md` (stable contact/SNY
+      snapshot ideas, five-finger baseline, geometry/pressure/raw-unit boundary, legacy BTN_STYLUS/2 decoder bug
+      and actual trace limitation, no raw evdev bridge or OS change, honest no shared-clock pen+finger trace).

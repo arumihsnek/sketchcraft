@@ -20,6 +20,24 @@ the engine or the model.
 - `touchNav` in `MousePrefs` (off by default) reserves fingers for camera navigation: one finger orbits
   instead of using the tool, two still pinch, and an anchored tool operation is left alone until all fingers
   lift. `ViewportPointers` still stops mixed devices reaching OrbitControls.
+- **Canonical TouchEvent touchscreen camera (WebKitGTK):** physical WebKitGTK 2.54.2 delivered real
+  two-finger contacts only as `TouchEvent` (zero `pointerType=touch` PointerEvents). In opt-in camera modes
+  (`touchNav` or `penTouchBimanual`) when TouchEvent exists, `app/src/touchgesture.ts` and `Viewport.tsx`
+  make TouchEvent the single camera owner: OrbitControls's touch table is disabled (`ONE/TWO` null), touch
+  PointerEvents are swallowed before tools/controls, and touch-generated compatibility mouse events
+  (`sourceCapabilities.firesTouchEvents` or during an active touch contact) and recent compatibility wheel
+  events are ignored after default prevention. Contacts keep stable identifiers from `changedTouches` and a
+  coherent active-contact snapshot; 1→2→1 transitions re-anchor with zero camera jump. One finger uses
+  `orbitRad` (or configured pan/none); two fingers use centroid translation pan (new `panCamera` matching
+  OrbitControls' CSS-pixel screen-space pan) plus distance-ratio `dolly` zoom simultaneously, with no twist
+  in default `panZoom`; `rotateZoom` maps centroid drag to orbit plus pinch zoom. All math uses CSS pixels
+  (no DPR scaling). Updates accumulate per touch event and apply once per animation frame (flushed on
+  end/cancel/blur) via `camera.updateMatrixWorld()` + `controls.update()`, so anchored previews reproject from
+  the current camera. Window touch move/end/cancel listeners exist only while a gesture is active (outside
+  release), and cancel/blur reset contacts, pending deltas and `cameraTouches`. Missing Touch radius/force
+  geometry fails open for palm classification; no palm thresholds were tuned. Default touch mode and the
+  pointer-only fallback (no TouchEvent API) keep the existing pointer/OrbitControls path, and pen/mouse/
+  trackpad handling is unchanged.
 - `penTouchBimanual` (off by default) lets **the pen edit while fingers move the camera**, including while a
   Line/Rectangle anchor is pending and while the pen tip stays physically down. Tool ownership (pen/mouse)
   and camera touch ownership are separate: accepted touches never reach tool listeners, pen pointers never
@@ -75,11 +93,19 @@ the engine or the model.
   delivery/gesture consumption still needs the human trace below before claiming hardware acceptance.
 - **Opt-in input diagnostic** (`inputdiagnostics`, off by default; `app/src/inputdiag.tsx`): a local-only
   overlay with Copy/Save JSONL trace (no network). It records pointer down/move/up/cancel with
-  `pointerType`, id, button/buttons, client coords, width/height, pressure, tilt/twist, touch-action;
-  touchstart/move/end/cancel with touches/changed radii/force/prevented/cancelable; wheel delta/modifiers;
-  gesture events; contextmenu; plus a metadata header with `visualViewport.scale`, viewport/canvas CSS
-  touch-action, camera probe and persisted pen observations. It observes passively and never blocks input;
-  the viewport's own listeners enforce prevention.
+  `pointerType`, id, button/buttons, client coords, width/height, pressure, tilt/twist, touch-action,
+  `sourceCapabilities.firesTouchEvents`; touchstart/move/end/cancel with touches/changed radii/force/
+  prevent/cancelable; wheel delta/modifiers; gesture events; contextmenu. A window-capture listener records
+  every event (including events later stopped before window bubble), and a window-bubble finish records the
+  final `defaultPrevented`/`preventedAfter` plus the handler's own `preventedInHandler`, path/handler and
+  active ids/delta; this avoids the old capture+`queueMicrotask` timing artifact that could run before
+  downstream listeners and falsely report `preventedAfter=false`. The metadata header includes chosen path,
+  counts, effective prefs, build version/build id/user agent, `visualViewport.scale`, viewport/canvas CSS
+  touch-action, camera probe, accepted/rejected/blocked touch ids, OrbitControls pointer ids/state, touch
+  gesture counts/frames/active ids/pending/last camera delta/apply ms/suppressed-pointer counts, and a
+  concise retained `lifecycle` (start/end entries are kept separately from the 4000-event ring buffer so
+  starts are not truncated). The overlay shows path/counts/camera delta/build; it observes passively and
+  never blocks input; the viewport's own listeners enforce prevention.
 - **Unified settings dialog** (`app/src/mousedialog.tsx`, title **Mouse, trackpad & pen/touch**): sections
   Mouse, Trackpad, Touch, Pen with independent validated selectors. `MousePrefs` persists
   `penBarrel`/`penEraserTip`/`penRearEraser`/`penTouchOne`/`penTouchTwo`/`inputDiagnostics` alongside
@@ -110,10 +136,17 @@ the engine or the model.
 
 ## Checking a device
 
-Run `node tools/ui-tests/run.mjs pen-input touch-value touch-tools touch-radial touch-bimanual pen-mapping` plus the related regression suites as in [CONTRIBUTING](../../CONTRIBUTING.md). The pen suites use Chromium's
-DevTools Protocol, not a digitizer. `pen-mapping` covers defaults, migration, unified dialog, configurable
-gesture mappings, UI-scale invariance, diagnostic export, frozen selection with concurrent touch, last-tool
-toggling, modifier overlays, eraser-tip actions and rear Undo dedupe.
+Run `node tools/ui-tests/run.mjs pen-input touch-value touch-tools touch-radial touch-bimanual pen-mapping touch-webevents` plus the related regression suites as in [CONTRIBUTING](../../CONTRIBUTING.md). The pen suites use Chromium's DevTools Protocol, not a digitizer. `pen-mapping` covers defaults, migration, unified dialog, configurable gesture mappings, UI-scale invariance, diagnostic export, frozen selection with concurrent touch, last-tool toggling, modifier overlays, eraser-tip actions and rear Undo dedupe. `touch-webevents` exercises the TouchEvent-only camera path (`new Touch`/`TouchEvent` DOM dispatch, no fabricated PointerEvents), trusted CDP both-event dedup, frame coalescing, 1→2→1 re-anchoring, prevention diagnostics, ring-buffer lifecycle retention, missing-geometry fail-open and real pen + TouchEvent camera workflow. Unit `tests/touchgesture.test.ts` replays a deterministic fixture reconstructed from the real WebKitGTK trace (exact anchors/counts/structure; intermediate move coordinates are linear interpolation where raw points were not supplied). This container has Chromium, not WebKitGTK 2.54.2; real native acceptance stays a human gate.
+
+Kahuku Resonance source review (`/home/julio/code/kahuku-friction-resonance` @ `3dbecf6`, read-only, ideas
+only): independent evdev touch/stylus streams and `SYN_REPORT` coherent snapshots motivated stable contact
+ids + frame-coalesced snapshots; the baseline documents five concurrent fingers (six including palm), geometry
+vs pressure and raw finger/palm bounds (never used as CSS units). Legacy decoders in that repo use wrong
+`BTN_STYLUS=0x146`/`BTN_STYLUS2=0x14b` (kernel has `0x14b`/`0x14c`; `BTN_TOOL_RUBBER=0x141`,
+`BTN_TOUCH=0x14a`), so its captured "btn_stylus2" transitions are actually `BTN_STYLUS` and do not prove a
+distinct rear click. We did not copy those constants or add raw evdev access; if native pen data is still
+missing after physical retest, a bounded read-only comparison against existing-permission Resonance captures
+can follow under an explicit human gate before any raw-device bridge/permission change.
 
 Browser-simulator boundary: Chromium CDP `Input.dispatchMouseEvent` cannot express a pen eraser button
 (only left/middle/right; its `buttons` mask is overwritten), so `pen-mapping` dispatches explicit DOM

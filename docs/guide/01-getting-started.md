@@ -102,8 +102,10 @@ actually observes it as a separate signal, and the dialog and diagnostic report 
 No action fires from hover or proximity alone. A side button reported as a right click still opens the menu
 without a drag. If the device reports a mouse instead of a pen, the mouse settings apply.
 
-Touch gestures over the 3D view move the camera only; they never zoom the app's menus or panels. On a touch
-screen one finger draws and two fingers move the view. Turn on **Fingers navigate the view only** in
+Touch gestures over the 3D view move the camera only; they never zoom the app's menus or panels. Touch
+camera handling uses the viewport's touch contacts directly and applies them once per frame, so one finger
+orbits smoothly and two fingers pan while pinching. On a touch screen one finger draws and two fingers move
+the view. Turn on **Fingers navigate the view only** in
 **Mouse, trackpad & pen/touch…** to reserve fingers for the camera: one finger orbits, two pinch, and a placed
 first corner stays put while you look around. Tap the Value box to type a measurement with the on-screen
 keyboard; tap **Enter** to apply it or **Cancel** to drop it.

@@ -84,6 +84,8 @@ try {
 
   // ---- 1. Pen tip stays down while one finger orbits and two fingers pan/pinch; anchor fixed, preview reprojects.
   await fresh();
+  await p.locator('.views button', { hasText: 'Iso' }).first().click();
+  await wait(350);
   await p.keyboard.press('r');
   await p.waitForFunction(() => window.__sketchcraftLive.current.tool === 'rect');
   const [p0x, p0y] = await screenOf([0, 0, 0]);

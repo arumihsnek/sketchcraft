@@ -82,6 +82,7 @@ import { newWheelMemory, wheelKind } from "./viewport/wheel";
 import { readWheelSeen, WHEEL_SEEN_KEY } from "./viewport/wheelpref";
 import { defaultPrefs, penBarrelCameraAction, penBarrelModifier, pointerDrag, HINT_KEY, shouldShowHint, touchOnly, wheelGesture } from "./viewport/mouseprefs";
 import { VirtualMods, withVirtualMods } from "./viewport/touchmods";
+import { TouchGestureController, touchCameraOwner, touchContactGeometry, type TouchPoint } from "./touchgesture";
 import { areaText, dragLabel, fillRects, gridStep, groundCorners, modeLabel, roomLabel, roomMode, roomModeKey, snapRoomPoint, type Rect, type RoomMode, type RoomSnap } from "./viewport/rooms";
 
 /** The most copies one array may make (x / * / /): a typed slip (x2000) must not tie the model up for minutes */
@@ -138,6 +139,10 @@ const REMOTE_WIDTH = 4;
 /** How often (ms) this person's pointer place is worked out and sent on */
 const PRESENCE_POINTER_MS = 60;
 
+function hasTouchEventApi(): boolean {
+  return typeof window !== "undefined" && typeof (window as unknown as { TouchEvent?: unknown }).TouchEvent === "function";
+}
+
 export default function Viewport(props: Props) {
   const { language } = useLocale();
   const localeRef = useRef(language);
@@ -171,6 +176,7 @@ export default function Viewport(props: Props) {
   /** How many quick presses in a row (1 single, 2 double, 3 triple) and the last press */
   const clicks = useRef(1);
   const lastDown = useRef<{ t: number; x: number; y: number; button: number; pointerType: string } | null>(null);
+  const touchActivityRef = useRef({ active: 0, lastAt: 0 });
   const toolHist = useRef<ToolHistory>({ current: tool, last: null });
   useEffect(() => {
     toolHist.current = rememberTool(toolHist.current, tool);
@@ -432,6 +438,12 @@ export default function Viewport(props: Props) {
       const cam = T.camera;
       const target = T.controls.target;
       const prefs = live.current.mousePrefs ?? defaultPrefs(live.current.wheelMode ?? "auto");
+      // In TouchEvent camera modes, ignore compatibility wheel events from the same touch gesture; real
+      // mouse/trackpad wheel and pinch remain untouched when no touch gesture is active.
+      const touchPath = touchCameraOwner(prefs, hasTouchEventApi());
+      const touchAct = touchActivityRef.current;
+      const firesTouch = (e as WheelEvent & { sourceCapabilities?: { firesTouchEvents?: boolean } }).sourceCapabilities?.firesTouchEvents === true;
+      if (touchPath === "touch-events" && (touchAct.active > 0 || firesTouch || (touchAct.lastAt > 0 && performance.now() - touchAct.lastAt < 180))) return;
       const sureBefore = wheelMem.sure;
       const kind = wheelKind(e, prefs.device, performance.now(), wheelMem);
       if (wheelMem.sure !== sureBefore && wheelMem.sure) {
@@ -1773,7 +1785,13 @@ export default function Viewport(props: Props) {
     // pointerDown below applies the device settings and modifiers before OrbitControls reads the button.
     const prefs = live.current.mousePrefs ?? defaultPrefs(live.current.wheelMode ?? "auto");
     const split = !!prefs.penTouchBimanual;
-    T.controls.touches = touchMapping(live.current.tool, THREE.TOUCH, !!prefs.touchNav || split, split, prefs.penTouchOne, prefs.penTouchTwo) as typeof T.controls.touches;
+    // WebKitGTK delivers real fingers as TouchEvents (with no touch PointerEvents); in opt-in camera modes
+    // the canonical TouchEvent controller owns those gestures, so OrbitControls must not keep a parallel
+    // touch pointer state. Default touch mode and the pointer-only fallback keep the existing mapping.
+    const touchOwner = touchCameraOwner(prefs, hasTouchEventApi());
+    T.controls.touches = touchOwner === "touch-events"
+      ? ({ ONE: null, TWO: null } as unknown as typeof T.controls.touches)
+      : (touchMapping(live.current.tool, THREE.TOUCH, !!prefs.touchNav || split, split, prefs.penTouchOne, prefs.penTouchTwo) as typeof T.controls.touches);
   }
 
   // ---------------------------------------------------------------- helpers
@@ -2632,6 +2650,36 @@ export default function Viewport(props: Props) {
       zoomPerspective(f, at ?? null, !!at);
       syncPerspectiveNear();
     }
+    T.camera.updateMatrixWorld();
+    T.controls.update();
+  }
+
+  /** Pan the camera by a finger/pointer drag in CSS pixels, matching OrbitControls' screen-space pan. */
+  function panCamera(dx: number, dy: number, viewport?: { width: number; height: number }) {
+    const T = t.current;
+    if (!T || (Math.abs(dx) < 1e-12 && Math.abs(dy) < 1e-12)) return;
+    const cam = T.camera;
+    const target = T.controls.target;
+    const right = new THREE.Vector3().setFromMatrixColumn(cam.matrix, 0);
+    const up = new THREE.Vector3().setFromMatrixColumn(cam.matrix, 1);
+    const el = T.renderer.domElement;
+    const vw = Math.max(1, viewport?.width ?? el.clientWidth);
+    const vh = Math.max(1, viewport?.height ?? el.clientHeight);
+    let move: THREE.Vector3;
+    if (cam === T.ortho) {
+      const kx = (T.ortho.right - T.ortho.left) / T.ortho.zoom / vw;
+      const ky = (T.ortho.top - T.ortho.bottom) / T.ortho.zoom / vh;
+      move = new THREE.Vector3().addScaledVector(right, -dx * kx).addScaledVector(up, dy * ky);
+    } else {
+      const dist = cam.position.distanceTo(target);
+      const targetDistance = dist * Math.tan(THREE.MathUtils.degToRad(T.persp.fov / 2));
+      const k = (2 * targetDistance) / vh;
+      move = new THREE.Vector3().addScaledVector(right, -dx * k).addScaledVector(up, dy * k);
+    }
+    cam.position.add(move);
+    target.add(move);
+    if (cam === T.ortho) T.persp.position.copy(cam.position);
+    cam.updateMatrixWorld();
     T.controls.update();
   }
 
@@ -2791,6 +2839,7 @@ export default function Viewport(props: Props) {
     T.camera.position.copy(target).add(off);
     if (T.camera === T.ortho) T.persp.position.copy(T.camera.position);
     T.camera.lookAt(target);
+    T.camera.updateMatrixWorld();
     T.controls.update();
   }
 
@@ -4188,12 +4237,39 @@ export default function Viewport(props: Props) {
     let forcedTool: Tool | null = null;
     const splitMode = () => !!live.current.mousePrefs?.penTouchBimanual;
     const prefsNow = () => live.current.mousePrefs ?? defaultPrefs(live.current.wheelMode ?? "auto");
+    const touchOwner = () => touchCameraOwner(prefsNow(), hasTouchEventApi());
+    const touchGest = new TouchGestureController();
+    const touchPoints = new Map<number, TouchPoint>();
+    const touchRejected = new Set<number>();
+    const touchSeenEvents = new WeakSet<Event>();
+    let touchWindowBound = false;
+    let touchRaf = 0;
+    let touchViewport = { width: 1, height: 1 };
+    let pendingTouch: { panX: number; panY: number; yaw: number; pitch: number; zoom: number; at: { x: number; y: number } | null } = { panX: 0, panY: 0, yaw: 0, pitch: 0, zoom: 1, at: null };
+    const touchStats = {
+      path: "default",
+      starts: 0,
+      moves: 0,
+      ends: 0,
+      cancels: 0,
+      accepted: 0,
+      rejected: 0,
+      suppressedPointerTouch: 0,
+      suppressedCompatMouse: 0,
+      frames: 0,
+      lastApplyMs: 0,
+      maxApplyMs: 0,
+      lastCameraDelta: null as { dAz: number; dDist: number; dTarget: [number, number, number]; ms: number } | null,
+    };
     const inputProbe = () => {
       if (!prefsNow().inputDiagnostics) return null;
+      const p = prefsNow();
       const orbitPointers = Array.from((T.controls as unknown as { _pointers?: Iterable<number> })._pointers ?? []);
       return {
-        acceptedTouches: [...cameraTouches],
-        rejectedTouches: [...rejectedTouches],
+        path: touchOwner(),
+        acceptedTouches: touchGest.activeIds(),
+        rejectedTouches: [...touchRejected],
+        activePointerTouches: [...touchPoints.keys()],
         blockedIds: [...blockedIds],
         penTipId,
         barrelHeld,
@@ -4201,9 +4277,43 @@ export default function Viewport(props: Props) {
         eraserTipMode,
         orbitPointers,
         controlsEnabled: T.controls.enabled,
+        touchGesture: {
+          ...touchStats,
+          mode: touchGest.getMode(),
+          activeIds: touchGest.activeIds(),
+          viewport: { ...touchViewport },
+          pending: { ...pendingTouch, at: pendingTouch.at ? { ...pendingTouch.at } : null },
+        },
+        effectivePrefs: {
+          touchNav: p.touchNav,
+          penTouchBimanual: p.penTouchBimanual,
+          penTouchOne: p.penTouchOne,
+          penTouchTwo: p.penTouchTwo,
+          zoomSpeed: p.zoomSpeed,
+          zoomToCursor: p.zoomToCursor,
+          invertZoom: p.invertZoom,
+        },
+        touchEventApi: hasTouchEventApi(),
       };
     };
     (window as unknown as Record<string, unknown>).__sketchcraftInputProbe = inputProbe;
+    const suppressTouchPointer = (e: PointerEvent) => {
+      if (touchOwner() !== "touch-events") return false;
+      if (e.pointerType === "touch") {
+        touchStats.suppressedPointerTouch++;
+        e.stopImmediatePropagation();
+        return true;
+      }
+      if (e.pointerType === "mouse") {
+        const sc = (e as PointerEvent & { sourceCapabilities?: { firesTouchEvents?: boolean } }).sourceCapabilities;
+        if (sc?.firesTouchEvents === true || touchPoints.size > 0) {
+          touchStats.suppressedCompatMouse++;
+          e.stopImmediatePropagation();
+          return true;
+        }
+      }
+      return false;
+    };
     const toolLive = (): Live => {
       const cur = live.current;
       return (forcedTool && cur.tool !== forcedTool ? ({ ...cur, tool: forcedTool } as unknown as Live) : (cur as Live)) as Live;
@@ -6204,6 +6314,7 @@ export default function Viewport(props: Props) {
     // Capture before Three. A blocked contact goes to neither tools nor controls; two fingers still
     // go to the controls, but the tools stop hearing them until both lift.
     const pointerDown = (e: PointerEvent) => {
+      if (suppressTouchPointer(e)) return;
       const prefs = live.current.mousePrefs ?? defaultPrefs(live.current.wheelMode ?? "auto");
       const split = splitMode();
       let penSig: { kind: string; rearStart: boolean; barrelStart: boolean; barrelHeld: boolean } | null = null;
@@ -6322,6 +6433,7 @@ export default function Viewport(props: Props) {
       T.controls.mouseButtons[slot] = drag.action === "rotate" ? THREE.MOUSE.ROTATE : drag.action === "pan" ? THREE.MOUSE.PAN : (null as unknown as THREE.MOUSE);
     };
     const pointerMove = (e: PointerEvent) => {
+      if (suppressTouchPointer(e)) return;
       const split = splitMode();
       const prefs = prefsNow();
       if (e.pointerType === "pen") {
@@ -6403,6 +6515,7 @@ export default function Viewport(props: Props) {
       if (pointers.ignore(e)) gestureEvents.add(e);
     };
     const pointerUp = (e: PointerEvent) => {
+      if (suppressTouchPointer(e)) return;
       const split = splitMode();
       if (e.pointerType === "pen") {
         const eraserContact = eraserTipId === e.pointerId || (!!penDown && penDown.pointerId === e.pointerId && penContactKind(penDown) === "eraserTip");
@@ -6507,21 +6620,201 @@ export default function Viewport(props: Props) {
       if (!p) return;
       move(new PointerEvent("pointermove", { pointerId: p.pointerId, pointerType: "pen", clientX: p.clientX, clientY: p.clientY, button: p.button, buttons: p.buttons, shiftKey: p.shiftKey, altKey: p.altKey, ctrlKey: p.ctrlKey, metaKey: p.metaKey }));
     };
-    // Consume touch/gesture/wheel defaults at the viewport boundary so WebKitGTK cannot page-zoom the whole
-    // app (menus included) on a two-finger pinch meant for the 3D camera. Active non-passive listeners only;
-    // intentional UI scaling and OS magnifier/accessibility elsewhere are untouched.
-    const blockTouch = (e: TouchEvent) => {
-      if (e.cancelable) e.preventDefault();
+    // Canonical TouchEvent touchscreen camera for WebKitGTK (real fingers arrive as TouchEvent with no
+    // touch PointerEvents). Active handlers prevent browser/page gestures at the real canvas target; the
+    // opt-in camera path prevents duplicate pointer/compat-mouse handling and drives direct camera math.
+    const flushTouchCamera = () => {
+      if (touchRaf) {
+        if (typeof cancelAnimationFrame === "function") cancelAnimationFrame(touchRaf);
+        touchRaf = 0;
+      }
+      const d = pendingTouch;
+      pendingTouch = { panX: 0, panY: 0, yaw: 0, pitch: 0, zoom: 1, at: null };
+      if (!d.panX && !d.panY && !d.yaw && !d.pitch && Math.abs(d.zoom - 1) < 1e-9) return;
+      const T0 = t.current;
+      if (!T0) return;
+      const prefs = prefsNow();
+      const cam = T0.camera;
+      const target = T0.controls.target;
+      const before = { az: T0.controls.getAzimuthalAngle(), dist: cam.position.distanceTo(target), target: target.toArray() as [number, number, number] };
+      const started = performance.now();
+      if (Math.abs(d.panX) > 1e-9 || Math.abs(d.panY) > 1e-9) panCamera(d.panX, d.panY, touchViewport);
+      if (Math.abs(d.yaw) > 1e-12 || Math.abs(d.pitch) > 1e-12) orbitRad(d.yaw, d.pitch);
+      if (Math.abs(d.zoom - 1) > 1e-9) dolly(d.zoom, d.at && prefs.zoomToCursor ? { clientX: d.at.x, clientY: d.at.y } : undefined);
+      const ms = performance.now() - started;
+      const after = { az: T0.controls.getAzimuthalAngle(), dist: T0.camera.position.distanceTo(T0.controls.target), target: T0.controls.target.toArray() as [number, number, number] };
+      touchStats.frames++;
+      touchStats.lastApplyMs = ms;
+      touchStats.maxApplyMs = Math.max(touchStats.maxApplyMs, ms);
+      touchStats.lastCameraDelta = { dAz: after.az - before.az, dDist: after.dist - before.dist, dTarget: [after.target[0] - before.target[0], after.target[1] - before.target[1], after.target[2] - before.target[2]], ms };
     };
-    const blockGesture = (e: Event) => e.preventDefault();
+    const scheduleTouchFlush = () => {
+      if (touchRaf) return;
+      touchRaf = typeof requestAnimationFrame === "function"
+        ? requestAnimationFrame(() => { touchRaf = 0; flushTouchCamera(); })
+        : window.setTimeout(() => { touchRaf = 0; flushTouchCamera(); }, 16);
+    };
+    const touchContact = (t: Touch, e: TouchEvent): { point: TouchPoint; sample: { pointerId: number; clientX: number; clientY: number; width: number; height: number; timeStamp: number; motion: number; pressure?: number }; viewport: { width: number; height: number } } => {
+      const g = touchContactGeometry(t as Touch & { radiusX?: number; radiusY?: number; force?: number });
+      const view = viewRect();
+      return {
+        point: { id: t.identifier, x: t.clientX, y: t.clientY, rx: g.rx, ry: g.ry, force: g.force },
+        sample: { pointerId: t.identifier, clientX: t.clientX, clientY: t.clientY, width: g.width, height: g.height, timeStamp: e.timeStamp, motion: 0, pressure: g.force },
+        viewport: { width: view.width, height: view.height },
+      };
+    };
+    const addTouch = (t: Touch, e: TouchEvent) => {
+      const id = t.identifier;
+      if (touchPoints.has(id)) return;
+      const q = touchContact(t, e);
+      touchPoints.set(id, q.point);
+      const decision = palm.down(q.sample, q.viewport);
+      if (!decision.accepted) {
+        touchRejected.add(id);
+        touchStats.rejected++;
+      } else {
+        touchStats.accepted++;
+      }
+    };
+    const updateTouch = (t: Touch, e: TouchEvent) => {
+      const id = t.identifier;
+      const old = touchPoints.get(id);
+      if (!old) return addTouch(t, e);
+      const g = touchContactGeometry(t as Touch & { radiusX?: number; radiusY?: number; force?: number });
+      touchPoints.set(id, { ...old, x: t.clientX, y: t.clientY, rx: g.rx ?? old.rx, ry: g.ry ?? old.ry, force: g.force ?? old.force });
+    };
+    function touchWindowListener(e: TouchEvent) {
+      touched(e);
+    }
+    function installTouchWindow() {
+      if (touchWindowBound) return;
+      touchWindowBound = true;
+      window.addEventListener("touchmove", touchWindowListener, { passive: false });
+      window.addEventListener("touchend", touchWindowListener, { passive: false });
+      window.addEventListener("touchcancel", touchWindowListener, { passive: false });
+    }
+    function removeTouchWindow() {
+      if (!touchWindowBound) return;
+      touchWindowBound = false;
+      window.removeEventListener("touchmove", touchWindowListener);
+      window.removeEventListener("touchend", touchWindowListener);
+      window.removeEventListener("touchcancel", touchWindowListener);
+    }
+    const touched = (e: TouchEvent) => {
+      if (touchSeenEvents.has(e)) return;
+      touchSeenEvents.add(e);
+      const prefs = prefsNow();
+      const owner = touchCameraOwner(prefs, hasTouchEventApi());
+      touchStats.path = owner;
+      const phase: "start" | "move" | "end" | "cancel" = e.type === "touchstart" ? "start" : e.type === "touchmove" ? "move" : e.type === "touchcancel" ? "cancel" : "end";
+      const onCanvas = e.target === el || (e.target instanceof Node && el.contains(e.target));
+      if (phase === "start" && !onCanvas) return;
+      let preventedInHandler = false;
+      if (e.cancelable) {
+        e.preventDefault();
+        preventedInHandler = e.defaultPrevented;
+      }
+      const mark = (extra: Record<string, unknown> = {}) => {
+        (e as unknown as { __sketchcraftHandled?: unknown }).__sketchcraftHandled = {
+          path: owner,
+          handler: owner === "touch-events" ? "touch-camera" : "block",
+          preventedInHandler,
+          cancelable: e.cancelable,
+          ...extra,
+        };
+      };
+      if (owner !== "touch-events") {
+        mark();
+        return;
+      }
+      setOrbitButtons();
+      const view = viewRect();
+      if (phase === "start" || !touchViewport.width || !touchViewport.height) touchViewport = { width: Math.max(1, view.width), height: Math.max(1, view.height) };
+      if (phase === "cancel") {
+        for (const id of touchPoints.keys()) palm.up(id);
+        touchPoints.clear();
+        touchRejected.clear();
+      } else {
+        for (const t of Array.from(e.changedTouches ?? [])) {
+          if (phase === "start") addTouch(t, e);
+          else if (phase === "move") updateTouch(t, e);
+          else {
+            const id = t.identifier;
+            if (touchPoints.has(id)) palm.up(id);
+            touchPoints.delete(id);
+            touchRejected.delete(id);
+          }
+        }
+        const present = new Set<number>();
+        for (const t of Array.from(e.touches ?? [])) {
+          present.add(t.identifier);
+          if (!touchPoints.has(t.identifier) && phase === "start") addTouch(t, e);
+          else if (!touchPoints.has(t.identifier) && phase === "move") updateTouch(t, e);
+        }
+        for (const id of Array.from(touchPoints.keys())) {
+          if (!present.has(id)) {
+            palm.up(id);
+            touchPoints.delete(id);
+            touchRejected.delete(id);
+          }
+        }
+      }
+      if (phase === "start") touchStats.starts++;
+      else if (phase === "move") touchStats.moves++;
+      else if (phase === "cancel") touchStats.cancels++;
+      else touchStats.ends++;
+      const active = Array.from(touchPoints.values()).filter((pt) => !touchRejected.has(pt.id));
+      const delta = touchGest.update(phase, active, { one: prefs.penTouchOne, two: prefs.penTouchTwo, zoomSpeed: prefs.zoomSpeed }, touchViewport);
+      cameraTouches.clear();
+      for (const id of touchGest.activeIds()) cameraTouches.add(id);
+      if (delta.moved) {
+        pendingTouch.panX += delta.panX;
+        pendingTouch.panY += delta.panY;
+        pendingTouch.yaw += delta.yaw;
+        pendingTouch.pitch += delta.pitch;
+        pendingTouch.zoom *= Math.min(20, Math.max(0.05, delta.zoom));
+        if (delta.at) pendingTouch.at = { ...delta.at };
+        scheduleTouchFlush();
+      }
+      if (phase === "end" || phase === "cancel") flushTouchCamera();
+      touchActivityRef.current.active = touchPoints.size;
+      touchActivityRef.current.lastAt = performance.now();
+      if (touchPoints.size > 0) installTouchWindow();
+      else removeTouchWindow();
+      mark({
+        activeIds: touchGest.activeIds(),
+        mode: touchGest.getMode(),
+        rejected: [...touchRejected],
+        delta: delta.moved ? { yaw: delta.yaw, pitch: delta.pitch, panX: delta.panX, panY: delta.panY, zoom: delta.zoom } : null,
+      });
+    };
+    const blockGesture = (e: Event) => {
+      let preventedInHandler = false;
+      if (e.cancelable) {
+        e.preventDefault();
+        preventedInHandler = e.defaultPrevented;
+      }
+      (e as unknown as { __sketchcraftHandled?: unknown }).__sketchcraftHandled = { path: touchOwner(), handler: "gesture-block", preventedInHandler, cancelable: e.cancelable };
+    };
     const blockCtrlWheel = (e: WheelEvent) => {
-      if (e.ctrlKey) e.preventDefault();
+      let preventedInHandler = false;
+      if (e.ctrlKey && e.cancelable) {
+        e.preventDefault();
+        preventedInHandler = e.defaultPrevented;
+      }
+      if (e.ctrlKey) (e as unknown as { __sketchcraftHandled?: unknown }).__sketchcraftHandled = { path: touchOwner(), handler: "ctrl-wheel-block", preventedInHandler, cancelable: e.cancelable };
     };
-    el.addEventListener("touchstart", blockTouch, { passive: false });
-    el.addEventListener("touchmove", blockTouch, { passive: false });
+    const touchListener = (e: TouchEvent) => touched(e);
+    el.addEventListener("touchstart", touchListener, { passive: false });
+    el.addEventListener("touchmove", touchListener, { passive: false });
+    el.addEventListener("touchend", touchListener, { passive: false });
+    el.addEventListener("touchcancel", touchListener, { passive: false });
     el.addEventListener("gesturestart", blockGesture, { passive: false } as AddEventListenerOptions);
     el.addEventListener("gesturechange", blockGesture, { passive: false } as AddEventListenerOptions);
     el.addEventListener("gestureend", blockGesture);
+    el.parentElement?.addEventListener("gesturestart", blockGesture, { passive: false } as AddEventListenerOptions);
+    el.parentElement?.addEventListener("gesturechange", blockGesture, { passive: false } as AddEventListenerOptions);
+    el.parentElement?.addEventListener("gestureend", blockGesture);
     el.parentElement?.addEventListener("wheel", blockCtrlWheel, { passive: false });
     T.controls.addEventListener("change", reprojectPenPreview);
     el.addEventListener("pointerdown", pointerDown, true);
@@ -6541,11 +6834,26 @@ export default function Viewport(props: Props) {
     window.addEventListener("keyup", key);
     const onBlur = () => {
       resetMods();
-      for (const id of [...cameraTouches]) {
-        const fake = { pointerId: id, pointerType: "touch", clientX: 0, clientY: 0 } as PointerEvent;
-        pushTouchCancel(fake);
+      flushTouchCamera();
+      removeTouchWindow();
+      if (touchRaf) {
+        if (typeof cancelAnimationFrame === "function") cancelAnimationFrame(touchRaf);
+        touchRaf = 0;
       }
-      cameraTouches.clear();
+      for (const id of touchPoints.keys()) palm.up(id);
+      touchPoints.clear();
+      touchRejected.clear();
+      touchGest.reset();
+      touchActivityRef.current.active = 0;
+      if (touchOwner() === "touch-events") {
+        cameraTouches.clear();
+      } else {
+        for (const id of [...cameraTouches]) {
+          const fake = { pointerId: id, pointerType: "touch", clientX: 0, clientY: 0 } as PointerEvent;
+          pushTouchCancel(fake);
+        }
+        cameraTouches.clear();
+      }
       rejectedTouches.clear();
       blockedIds.clear();
       penTipId = null;
@@ -6562,11 +6870,21 @@ export default function Viewport(props: Props) {
     };
     window.addEventListener("blur", onBlur);
     return () => {
-      el.removeEventListener("touchstart", blockTouch);
-      el.removeEventListener("touchmove", blockTouch);
+      removeTouchWindow();
+      if (touchRaf) {
+        if (typeof cancelAnimationFrame === "function") cancelAnimationFrame(touchRaf);
+        touchRaf = 0;
+      }
+      el.removeEventListener("touchstart", touchListener);
+      el.removeEventListener("touchmove", touchListener);
+      el.removeEventListener("touchend", touchListener);
+      el.removeEventListener("touchcancel", touchListener);
       el.removeEventListener("gesturestart", blockGesture as EventListener);
       el.removeEventListener("gesturechange", blockGesture as EventListener);
       el.removeEventListener("gestureend", blockGesture);
+      el.parentElement?.removeEventListener("gesturestart", blockGesture as EventListener);
+      el.parentElement?.removeEventListener("gesturechange", blockGesture as EventListener);
+      el.parentElement?.removeEventListener("gestureend", blockGesture);
       el.parentElement?.removeEventListener("wheel", blockCtrlWheel);
       T.controls.removeEventListener("change", reprojectPenPreview);
       el.removeEventListener("pointerdown", pointerDown, true);
