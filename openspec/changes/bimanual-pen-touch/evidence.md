@@ -90,11 +90,19 @@ Chromium 151 findings (pen tilt delivered, touch radius→width/height 2×, expl
 - Fork-only CI builds an unsigned AppImage and deb from the final feature commit without publishing a
   release, installing anything, or adding CI changes to the feature branch. The workflow lives only on a
   `build/pen-x64-*` fork branch and pins the exact feature SHA in checkout + `Verify exact source`.
-- Exact source commit, GitHub Actions run URL, artifact name/path, SHA-256 of AppImage and deb, and the
-  physical checklist are recorded in the artifact directory `TESTING.md` next to the downloaded files
-  (`/home/ubuntu/sketchcraft-pen-build-<sha7>/TESTING.md` on Eddy).
-- The final source commit for this evidence is the HEAD of `feature/pen-pointer-input` when the final
-  fork-only build is triggered; its `BUILD-INFO.txt` records that exact SHA.
+- Exact source commit: `e37e2395a79c4228eae628dad15632b37cbfa097` (`feature/pen-pointer-input`, implementation
+  and docs/OpenSpec commit).
+- GitHub Actions run: https://github.com/arumihsnek/sketchcraft/actions/runs/49702447505
+- Workflow branch/commit: `build/pen-x64-e37e239` at `44629b70b132f56d5e7c4f4f86c5eab373601db3`
+  (fork-only `.github/workflows/pen-linux-x64-artifact.yml`; not in feature branch).
+- Artifact: `pen-linux-x64-e37e239`; local path on Eddy: `/home/ubuntu/sketchcraft-pen-build-e37e239/`
+- AppImage SHA-256: `e933e9057d0e3017f32d024dbb924f26ebb5b06da67b9d86db1bf629f6596c36`
+- deb SHA-256: `98e321a2d9ff48726fbd18a37f293ee7b89bdc21827bb8f588bc2759a3418fbe`
+- `BUILD-INFO.txt` records commit `e37e2395a79c4228eae628dad15632b37cbfa097`, Rust 1.99.1, Node 22.23.5,
+  built 2026-12-16T02:43:15Z; `sha256sum -c SHA256SUMS` verified both files.
+- Physical checklist, isolated launch commands and diagnostic instructions are in
+  `/home/ubuntu/sketchcraft-pen-build-e37e239/TESTING.md`. Physical WebKitGTK/digitizer acceptance on
+  Kahuku remains pending; no upstream PR/merge/release/stock install was performed.
 
 ## Human gate (pending)
 

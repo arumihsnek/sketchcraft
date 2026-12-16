@@ -63,7 +63,7 @@
 - [x] Unit + Chromium CDP regressions (`pen-mapping`, updated `pen-input`/`touch-bimanual`/`touch-radial`/
       `mouse-settings`; selection+touch, no page zoom, hover/chord/barrel modifier, eraser mapping, defaults/
       settings migration/locales); native WebKitGTK diagnostic/physical gate remains human.
-- [ ] Commit/push only fork feature branch; build final x86_64 AppImage via fork-only CI, verify source/SHA,
+- [x] Commit/push only fork feature branch; build final x86_64 AppImage via fork-only CI, verify source/SHA,
       update TESTING.md and report exact artifact/diagnostic instructions; no upstream PR/merge/stock install.
 
 
@@ -82,4 +82,4 @@
       16 locale parity, observable hints.
 - [x] Regressions for hover/button edge once, tip-down/up order, pending tool safety, rear undo dedupe, eraser-tip
       actions/temporary restoration, selection+touch, no page zoom, diagnostic trace export, settings migration/locales.
-- [ ] Final commit/push fork + x86_64 AppImage build/verification/TESTING.md; physical gate pending.
+- [x] Final commit/push fork + x86_64 AppImage build/verification/TESTING.md; physical gate pending.
