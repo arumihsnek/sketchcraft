@@ -64,7 +64,8 @@ Pure module `app/src/palm.ts` (no DOM) with `PalmGuard` per-contact decisions an
   1. **Geometry:** valid contact width/height; major/minor aspect and major span relative to
      `min(viewport.width, viewport.height)` indicate a broad/elongated palm-like contact. Viewport-relative
      fractions only; no raw evdev `8/6` or CSS px constants copied from the device.
-  2. **Pen context and support-side zone:** recent pen hover/tip (within a bounded recency window), valid
+  2. **Pen context and support-side zone:** recent pen hover/tip (within a bounded recency window), coalesced
+     motion samples when the browser provides them, valid
      fresh tilt (magnitude above near-vertical floor, finite, history stable), and contact on the asymmetric
      support-hand side toward the barrel inferred from the screen-space tilt direction: vector from pen tip
      to touch has positive projection along tilt vector and lies within a viewport-relative support radius.

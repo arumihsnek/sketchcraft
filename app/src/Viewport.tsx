@@ -15,6 +15,7 @@ import type { Nav } from "./spacemouse";
 import { isRotateState, orbitPivotEnabled, pivotShift } from "./viewport/pivot";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { contactButton, refreshOnContact, touchMapping, ViewportPointers } from "./touch";
+import { PalmGuard } from "./palm";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
@@ -1751,7 +1752,8 @@ export default function Viewport(props: Props) {
     };
     // pointerDown below applies the device settings and modifiers before OrbitControls reads the button.
     const prefs = live.current.mousePrefs ?? defaultPrefs(live.current.wheelMode ?? "auto");
-    T.controls.touches = touchMapping(live.current.tool, THREE.TOUCH, prefs.touchNav) as typeof T.controls.touches;
+    const split = !!prefs.penTouchBimanual;
+    T.controls.touches = touchMapping(live.current.tool, THREE.TOUCH, !!prefs.touchNav || split, split) as typeof T.controls.touches;
   }
 
   // ---------------------------------------------------------------- helpers
@@ -4126,6 +4128,21 @@ export default function Viewport(props: Props) {
     const gestureEvents = new WeakSet<Event>();
     let penDown: PointerEvent | null = null;
     const modEvent = (e: PointerEvent) => withVirtualMods(e, st.current.virtual);
+    const palm = new PalmGuard();
+    const cameraTouches = new Set<number>();
+    const rejectedTouches = new Set<number>();
+    const blockedIds = new Set<number>();
+    let penTipId: number | null = null;
+    let lastPen: { pointerId: number; clientX: number; clientY: number; button: number; buttons: number; shiftKey: boolean; altKey: boolean; ctrlKey: boolean; metaKey: boolean } | null = null;
+    const splitMode = () => !!live.current.mousePrefs?.penTouchBimanual;
+    const notePen = (e: PointerEvent) => {
+      if (e.pointerType !== "pen") return;
+      palm.observePen({ pointerId: e.pointerId, clientX: e.clientX, clientY: e.clientY, tiltX: e.tiltX, tiltY: e.tiltY, timeStamp: e.timeStamp, down: e.buttons !== 0, width: e.width, height: e.height, pressure: e.pressure });
+      lastPen = { pointerId: e.pointerId, clientX: e.clientX, clientY: e.clientY, button: e.button, buttons: e.buttons, shiftKey: e.shiftKey, altKey: e.altKey, ctrlKey: e.ctrlKey, metaKey: e.metaKey };
+    };
+    const pushTouchCancel = (e: PointerEvent) => {
+      el.dispatchEvent(new PointerEvent("pointercancel", { pointerId: e.pointerId, pointerType: e.pointerType, clientX: e.clientX, clientY: e.clientY }));
+    };
 
     const moveBox = ({ e, L, E, op }: MoveArgs<"box">) => {
       op.x1 = e.clientX;
@@ -6045,17 +6062,87 @@ export default function Viewport(props: Props) {
     };
     // End the same contact in both the tool and OrbitControls. Normal capture loss *after* up is a no-op.
     const interrupt = (e: PointerEvent) => {
-      if (!pointers.tracks(e)) return;
-      const { pointerId, pointerType, clientX, clientY } = e;
+      const pointerType = e.pointerType || (penDown && e.pointerId === penDown.pointerId ? "pen" : penTipId === e.pointerId ? "pen" : "");
+      if (splitMode() && pointerType === "touch" && cameraTouches.has(e.pointerId)) {
+        pushTouchCancel(e);
+        return;
+      }
+      if (splitMode() && rejectedTouches.has(e.pointerId)) {
+        rejectedTouches.delete(e.pointerId);
+        palm.up(e.pointerId);
+        return;
+      }
+      if (!pointerType || !pointers.tracks({ pointerId: e.pointerId, pointerType })) return;
+      const { pointerId, clientX, clientY } = e;
       el.dispatchEvent(new PointerEvent("pointercancel", { pointerId, pointerType, clientX, clientY }));
     };
     // Capture before Three. A blocked contact goes to neither tools nor controls; two fingers still
     // go to the controls, but the tools stop hearing them until both lift.
     const pointerDown = (e: PointerEvent) => {
+      const prefs = live.current.mousePrefs ?? defaultPrefs(live.current.wheelMode ?? "auto");
+      const split = splitMode();
+      if (split && e.pointerType === "pen") notePen(e);
+      if (split && e.pointerType === "touch") {
+        if (blockedIds.has(e.pointerId)) return e.stopImmediatePropagation();
+        // A pen barrel camera drag or a non-pen tool contact owns the pointer world: do not mix touches.
+        if ((penDown && contactButton(penDown) !== 0) || (pointers.hasActive() && penTipId == null)) {
+          blockedIds.add(e.pointerId);
+          gestureEvents.add(e);
+          return e.stopImmediatePropagation();
+        }
+        if (!cameraTouches.has(e.pointerId) && palm.isTracked(e.pointerId)) palm.up(e.pointerId);
+        const view = viewRect();
+        let motion = 0;
+        if (typeof e.getCoalescedEvents === "function") {
+          const coalesced = e.getCoalescedEvents();
+          const first = coalesced[0];
+          if (first && (coalesced.length > 1 || first.clientX !== e.clientX || first.clientY !== e.clientY)) {
+            for (const sample of coalesced) motion = Math.max(motion, Math.hypot(e.clientX - sample.clientX, e.clientY - sample.clientY));
+          }
+        }
+        const decision = palm.down(
+          { pointerId: e.pointerId, clientX: e.clientX, clientY: e.clientY, width: e.width, height: e.height, timeStamp: e.timeStamp, motion, pressure: e.pressure, isPrimary: e.isPrimary },
+          { width: view.width, height: view.height },
+        );
+        if (!decision.accepted) {
+          rejectedTouches.add(e.pointerId);
+          gestureEvents.add(e);
+          return e.stopImmediatePropagation();
+        }
+        cameraTouches.add(e.pointerId);
+        gestureEvents.add(e);
+        T.controls.enabled = true;
+        setOrbitButtons();
+        T.controls.enableZoom = cameraTouches.size > 0;
+        return;
+      }
+      if (split && e.pointerType === "mouse" && cameraTouches.size > 0) {
+        blockedIds.add(e.pointerId);
+        gestureEvents.add(e);
+        return e.stopImmediatePropagation();
+      }
+      if (split && e.pointerType === "pen") {
+        const btn = contactButton(e);
+        if (btn !== 0) {
+          if (cameraTouches.size > 0 || penTipId != null) {
+            blockedIds.add(e.pointerId);
+            gestureEvents.add(e);
+            lastDown.current = null;
+            return e.stopImmediatePropagation();
+          }
+        } else {
+          penTipId = e.pointerId;
+          // Keep this pen pointer out of OrbitControls's pointer table while finger touches drive it.
+          T.controls.enabled = false;
+          window.setTimeout(() => {
+            const cur = t.current;
+            if (cur) cur.controls.enabled = true;
+          }, 0);
+        }
+      }
       if (pointers.tracks(e)) interrupt(e); // a new press after a lost release
       const button = contactButton(e);
       if (e.pointerType === "pen" && button !== 0 && button !== 1 && button !== 2) return e.stopImmediatePropagation();
-      const prefs = live.current.mousePrefs ?? defaultPrefs(live.current.wheelMode ?? "auto");
       const start = pointers.down(e, st.current.op != null, prefs.touchNav);
       if (start === "blocked") return e.stopImmediatePropagation();
       if (e.pointerType === "pen") {
@@ -6066,7 +6153,7 @@ export default function Viewport(props: Props) {
           if (button === 2) startRight(e);
         }
       }
-      T.controls.enableZoom = pointers.touching();
+      T.controls.enableZoom = pointers.touching() || (split && cameraTouches.size > 0);
       if (start === "gesture-start") {
         st.current.press = null;
         if (pointers.cancelsOperation()) cancel();
@@ -6080,6 +6167,23 @@ export default function Viewport(props: Props) {
       T.controls.mouseButtons[slot] = drag.action === "rotate" ? THREE.MOUSE.ROTATE : drag.action === "pan" ? THREE.MOUSE.PAN : (null as unknown as THREE.MOUSE);
     };
     const pointerMove = (e: PointerEvent) => {
+      const split = splitMode();
+      if (split && e.pointerType === "pen") notePen(e);
+      if (split && e.pointerType === "touch") {
+        if (rejectedTouches.has(e.pointerId) || blockedIds.has(e.pointerId)) {
+          gestureEvents.add(e);
+          return e.stopImmediatePropagation();
+        }
+        if (cameraTouches.has(e.pointerId)) {
+          gestureEvents.add(e);
+          return;
+        }
+        return e.stopImmediatePropagation();
+      }
+      if (split && blockedIds.has(e.pointerId)) {
+        gestureEvents.add(e);
+        return e.stopImmediatePropagation();
+      }
       if (!pointers.move(e)) return e.stopImmediatePropagation();
       if (penDown && contactButton(penDown) !== 0) {
         gestureEvents.add(e); // still a barrel drag even if the tip is now the only button down
@@ -6097,9 +6201,38 @@ export default function Viewport(props: Props) {
       if (pointers.ignore(e)) gestureEvents.add(e);
     };
     const pointerUp = (e: PointerEvent) => {
+      const split = splitMode();
+      if (split && e.pointerType === "pen") notePen(e);
+      if (split && e.pointerType === "touch") {
+        if (rejectedTouches.has(e.pointerId)) {
+          rejectedTouches.delete(e.pointerId);
+          palm.up(e.pointerId);
+          gestureEvents.add(e);
+          return e.stopImmediatePropagation();
+        }
+        if (blockedIds.has(e.pointerId)) {
+          blockedIds.delete(e.pointerId);
+          gestureEvents.add(e);
+          return e.stopImmediatePropagation();
+        }
+        if (cameraTouches.has(e.pointerId)) {
+          cameraTouches.delete(e.pointerId);
+          palm.up(e.pointerId);
+          gestureEvents.add(e);
+          T.controls.enableZoom = cameraTouches.size > 0;
+          return;
+        }
+        return e.stopImmediatePropagation();
+      }
+      if (split && blockedIds.has(e.pointerId)) {
+        blockedIds.delete(e.pointerId);
+        gestureEvents.add(e);
+        return e.stopImmediatePropagation();
+      }
       if (pointers.ignore(e)) gestureEvents.add(e);
       if (!pointers.up(e)) return e.stopImmediatePropagation();
-      T.controls.enableZoom = pointers.touching();
+      if (split && e.pointerType === "pen" && penTipId === e.pointerId) penTipId = null;
+      T.controls.enableZoom = pointers.touching() || (split && cameraTouches.size > 0);
       if (penDown) {
         const press = penDown;
         penDown = null;
@@ -6118,9 +6251,14 @@ export default function Viewport(props: Props) {
     // make it restart a single-finger gesture with the pen's (missing) touch position. Filter in the
     // bubble phase, after the panel has handled its input, before Three's dynamically added listeners.
     const outside = (e: PointerEvent) => {
+      // With touch camera active, pen/mouse events belong to tools only and must not reach OrbitControls's
+      // document listeners (they registered after this one). Touch events still reach its document listeners.
+      if (splitMode() && e.pointerType !== "touch" && cameraTouches.size > 0) return e.stopImmediatePropagation();
+      if (splitMode() && e.pointerType === "touch" && cameraTouches.has(e.pointerId)) return;
       if (e.target !== el && (penDown || e.pointerType === "pen") && pointers.other(e)) e.stopImmediatePropagation();
     };
     const leave = () => {
+      if (!penDown && lastPen) lastPen = null;
       setHint(null);
       if (badge.current) badge.current.style.opacity = "0";
       live.current.presence?.onCursor(null);
@@ -6135,6 +6273,13 @@ export default function Viewport(props: Props) {
       const hit = pick(e)?.point ?? ray(e).intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), new THREE.Vector3());
       room.onCursor(hit ? [hit.x, hit.y, hit.z] : null);
     };
+    const reprojectPenPreview = () => {
+      if (!splitMode() || !st.current.op || (st.current.op.t !== "line" && st.current.op.t !== "rect")) return;
+      const p = lastPen;
+      if (!p) return;
+      move(new PointerEvent("pointermove", { pointerId: p.pointerId, pointerType: "pen", clientX: p.clientX, clientY: p.clientY, button: p.button, buttons: p.buttons, shiftKey: p.shiftKey, altKey: p.altKey, ctrlKey: p.ctrlKey, metaKey: p.metaKey }));
+    };
+    T.controls.addEventListener("change", reprojectPenPreview);
     el.addEventListener("pointerdown", pointerDown, true);
     el.addEventListener("pointermove", pointerMove, true);
     el.addEventListener("pointerup", pointerUp, true);
@@ -6150,9 +6295,21 @@ export default function Viewport(props: Props) {
     document.addEventListener("pointerup", outside);
     window.addEventListener("keydown", key);
     window.addEventListener("keyup", key);
-    const onBlur = () => resetMods();
+    const onBlur = () => {
+      resetMods();
+      for (const id of [...cameraTouches]) {
+        const fake = { pointerId: id, pointerType: "touch", clientX: 0, clientY: 0 } as PointerEvent;
+        pushTouchCancel(fake);
+      }
+      cameraTouches.clear();
+      rejectedTouches.clear();
+      blockedIds.clear();
+      penTipId = null;
+      palm.reset();
+    };
     window.addEventListener("blur", onBlur);
     return () => {
+      T.controls.removeEventListener("change", reprojectPenPreview);
       el.removeEventListener("pointerdown", pointerDown, true);
       el.removeEventListener("pointermove", pointerMove, true);
       el.removeEventListener("pointerup", pointerUp, true);

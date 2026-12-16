@@ -46,6 +46,14 @@
    pointer produces no camera movement/no tool action; no page errors. If browser does not expose a field,
    log boundary and rely on pure unit tests plus physical calibration gate.
 9. Keyboard shortcuts, touch modifier/value/radial features from earlier commits still pass targeted suites.
+10. Implemented suite `tools/ui-tests/touch-bimanual.mjs` covers both orders, continuous pen+finger while
+    both stay down, line and rectangle anchor invariance, preview reprojection, stationary/moved/cancel/lost
+    capture confirmation rules, one-step Undo, barrel conflicts, right click/barrel navigation, and
+    selective palm rejection/acceptance with CDP pen tilt and touch radius (CDP touch radiusX/Y becomes
+    PointerEvent width/height = 2×radius in Chromium 151). Headless Chromium dropped real capture on
+    `releasePointerCapture` but did not emit `lostpointercapture` for that pen probe in this environment, so
+    the integration asserts the real capture drop and exercises the `lostpointercapture` event path
+    separately; WebKitGTK must be observed physically at the human gate.
 
 ## Acceptance gate / manual checklist (Kahuku, after final artifact)
 

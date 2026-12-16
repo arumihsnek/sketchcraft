@@ -106,6 +106,13 @@ in **Mouse & trackpad…** to reserve fingers for the camera: one finger orbits,
 corner stays put while you look around. Tap the Value box to type a measurement with the on-screen keyboard;
 tap **Enter** to apply it or **Cancel** to drop it.
 
+On a pen-first tablet, turn on **Pen edits, fingers move the view (can be at the same time)** in **Mouse &
+trackpad…**. One finger orbits while two pan or pinch, and the pen keeps drawing or placing the next point
+even while fingers move; a pending Line or Rectangle anchor stays fixed in the model and its preview follows
+the camera. Touch release/cancel never commits geometry; the pen's dragged release or second click confirms.
+Palm rejection is conservative and only acts when recent pen context, reliable tilt and broad contact all
+agree, so a deliberate finger can still be used; no OS palm-rejection setting is changed.
+
 On a touch-capable screen, a small toolbar above the bottom edge gives one-shot **Shift** and **Copy**
 buttons and red, green and blue axis locks. A one-shot applies to the next action; **Escape**, changing tools
 or leaving the window clears them. Turn on **Show the Commands button on touch screens** in **Mouse &
