@@ -142,6 +142,7 @@ export default {
   "mouse.touch": "Phones and tablets keep their touch gestures: one finger draws, two fingers move the view.",
   "mouse.touchNav": "Fingers navigate the view only (tap to draw when off)",
   "mouse.radial": "Show the Commands button on touch screens",
+  "mouse.bimanual": "Pen edits, fingers move the view (can be at the same time)",
   "mouse.reset": "Back to SketchCraft's own",
   "mouse.close": "Close",
   "mouse.hint": "Two-finger scroll orbits. Prefer zoom, like SketchUp?",

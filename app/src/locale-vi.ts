@@ -143,6 +143,7 @@ export default {
   "mouse.touch": "Điện thoại và máy tính bảng giữ nguyên cử chỉ chạm: một ngón để vẽ, hai ngón để di chuyển khung nhìn.",
   "mouse.touchNav": "Ngón tay chỉ di chuyển khung nhìn (chạm để vẽ khi tắt)",
   "mouse.radial": "Hiển thị nút Lệnh trên màn hình cảm ứng",
+  "mouse.bimanual": "Bút chỉnh sửa, ngón tay di chuyển khung nhìn (cùng lúc)",
   "mouse.reset": "Về mặc định của SketchCraft",
   "mouse.close": "Đóng",
   "mouse.hint": "Cuộn hai ngón sẽ xoay. Thích thu phóng như SketchUp hơn?",

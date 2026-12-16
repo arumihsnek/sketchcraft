@@ -143,6 +143,7 @@ export default {
   "mouse.touch": "Telefoons en tablets behouden hun aanraakgebaren: één vinger tekent, twee vingers verplaatsen de weergave.",
   "mouse.touchNav": "Vingers bewegen alleen de weergave (tik om te tekenen als uit)",
   "mouse.radial": "Opdrachtenknop tonen op aanraakschermen",
+  "mouse.bimanual": "Pen bewerkt, vingers bewegen de weergave (ook tegelijk)",
   "mouse.reset": "Terug naar de standaard van SketchCraft",
   "mouse.close": "Sluiten",
   "mouse.hint": "Scrollen met twee vingers draait. Liever zoomen, zoals in SketchUp?",

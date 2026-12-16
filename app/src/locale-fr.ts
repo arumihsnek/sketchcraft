@@ -143,6 +143,7 @@ export default {
   "mouse.touch": "Les téléphones et tablettes gardent leurs gestes tactiles : un doigt dessine, deux doigts déplacent la vue.",
   "mouse.touchNav": "Les doigts déplacent uniquement la vue (touchez pour dessiner si désactivé)",
   "mouse.radial": "Afficher le bouton Commandes sur les écrans tactiles",
+  "mouse.bimanual": "Le stylet édite, les doigts déplacent la vue (en même temps)",
   "mouse.reset": "Revenir au réglage SketchCraft",
   "mouse.close": "Fermer",
   "mouse.hint": "Le défilement à deux doigts fait pivoter. Vous préférez zoomer, comme dans SketchUp ?",

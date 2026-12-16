@@ -143,6 +143,7 @@ export default {
   "mouse.touch": "Smartphones und Tablets behalten ihre Touch-Gesten: ein Finger zeichnet, zwei Finger bewegen die Ansicht.",
   "mouse.touchNav": "Finger bewegen nur die Ansicht (zum Zeichnen tippen, wenn aus)",
   "mouse.radial": "Befehle-Schaltfläche auf Touchscreens zeigen",
+  "mouse.bimanual": "Stift bearbeitet, Finger bewegen die Ansicht (auch gleichzeitig)",
   "mouse.reset": "Zurück zum SketchCraft-Standard",
   "mouse.close": "Schließen",
   "mouse.hint": "Zwei-Finger-Scrollen dreht die Ansicht. Lieber zoomen, wie in SketchUp?",

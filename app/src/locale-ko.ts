@@ -143,6 +143,7 @@ export default {
   "mouse.touch": "휴대폰과 태블릿은 터치 제스처를 유지합니다: 한 손가락으로 그리고, 두 손가락으로 뷰를 움직입니다.",
   "mouse.touchNav": "손가락은 보기만 이동합니다(끄면 탭하여 그리기)",
   "mouse.radial": "터치 화면에 명령 버튼 표시",
+  "mouse.bimanual": "펜으로 편집, 손가락으로 보기 이동(동시 가능)",
   "mouse.reset": "SketchCraft 기본값으로 되돌리기",
   "mouse.close": "닫기",
   "mouse.hint": "두 손가락 스크롤은 궤도 회전입니다. SketchUp처럼 확대/축소가 좋으신가요?",

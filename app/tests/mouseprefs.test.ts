@@ -240,8 +240,10 @@ describe("touch navigation preference", () => {
     expect(cleanPrefs({ touchNav: true }).touchNav).toBe(true);
     expect(cleanPrefs({ radialMenu: "yes" }).radialMenu).toBe(false);
     expect(cleanPrefs({ radialMenu: true }).radialMenu).toBe(true);
+    expect(cleanPrefs({ penTouchBimanual: "yes" }).penTouchBimanual).toBe(false);
+    expect(cleanPrefs({ penTouchBimanual: true }).penTouchBimanual).toBe(true);
     const s = store();
-    savePrefs({ ...p, touchNav: true, radialMenu: true }, s.write);
-    expect(loadPrefs(s.read)).toMatchObject({ touchNav: true, radialMenu: true });
+    savePrefs({ ...p, touchNav: true, radialMenu: true, penTouchBimanual: true }, s.write);
+    expect(loadPrefs(s.read)).toMatchObject({ touchNav: true, radialMenu: true, penTouchBimanual: true });
   });
 });

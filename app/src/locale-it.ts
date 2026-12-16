@@ -143,6 +143,7 @@ export default {
   "mouse.touch": "Telefoni e tablet mantengono i gesti touch: un dito disegna, due dita muovono la vista.",
   "mouse.touchNav": "Le dita spostano solo la vista (tocca per disegnare se disattivato)",
   "mouse.radial": "Mostra il pulsante Comandi sugli schermi touch",
+  "mouse.bimanual": "La penna modifica, le dita spostano la vista (anche insieme)",
   "mouse.reset": "Torna a quello di SketchCraft",
   "mouse.close": "Chiudi",
   "mouse.hint": "Scorrere con due dita ruota la vista. Preferisci lo zoom, come in SketchUp?",

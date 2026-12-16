@@ -143,6 +143,7 @@ export default {
   "mouse.touch": "スマートフォンとタブレットはタッチ操作のままです: 1 本指で描き、2 本指でビューを動かします。",
   "mouse.touchNav": "指は表示のみ移動します（オフではタップして描画）",
   "mouse.radial": "タッチ画面にコマンドボタンを表示",
+  "mouse.bimanual": "ペンで編集、指で表示を移動（同時操作可）",
   "mouse.reset": "SketchCraft 標準に戻す",
   "mouse.close": "閉じる",
   "mouse.hint": "2 本指スクロールは軌道回転です。SketchUp のようにズームにしますか？",

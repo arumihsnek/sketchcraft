@@ -89,6 +89,7 @@ it("orbits and zooms with two fingers; one finger moves the camera only with Orb
   expect(touchMapping("orbit", TOUCH).ONE).toBe(TOUCH.ROTATE);
   expect(touchMapping("pan", TOUCH).ONE).toBe(TOUCH.PAN);
   expect(touchMapping("line", TOUCH, true)).toEqual({ ONE: TOUCH.ROTATE, TWO: TOUCH.DOLLY_ROTATE });
+  expect(touchMapping("line", TOUCH, false, true)).toEqual({ ONE: TOUCH.ROTATE, TWO: TOUCH.DOLLY_PAN });
 });
 
 it("refreshes the snapped position on a pen tip contact even without prior hover", () => {

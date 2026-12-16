@@ -143,6 +143,7 @@ export default {
   "mouse.touch": "Telefon ve tabletler dokunma hareketlerini korur: bir parmak çizer, iki parmak görünümü hareket ettirir.",
   "mouse.touchNav": "Parmaklar yalnızca görünümü hareket ettirir (kapalıyken çizmek için dokunun)",
   "mouse.radial": "Dokunmatik ekranlarda Komutlar düğmesini göster",
+  "mouse.bimanual": "Kalem düzenler, parmaklar görünümü hareket ettirir (aynı anda)",
   "mouse.reset": "SketchCraft'ın kendi ayarına dön",
   "mouse.close": "Kapat",
   "mouse.hint": "İki parmakla kaydırma yörüngede döndürür. SketchUp gibi yakınlaştırma mı istersiniz?",

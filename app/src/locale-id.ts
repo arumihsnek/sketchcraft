@@ -143,6 +143,7 @@ export default {
   "mouse.touch": "Ponsel dan tablet tetap memakai gestur sentuh: satu jari menggambar, dua jari menggerakkan tampilan.",
   "mouse.touchNav": "Jari hanya menggerakkan tampilan (ketuk untuk menggambar jika nonaktif)",
   "mouse.radial": "Tampilkan tombol Perintah di layar sentuh",
+  "mouse.bimanual": "Pena mengedit, jari menggerakkan tampilan (bersamaan)",
   "mouse.reset": "Kembali ke bawaan SketchCraft",
   "mouse.close": "Tutup",
   "mouse.hint": "Gulir dua jari untuk orbit. Lebih suka zoom, seperti SketchUp?",

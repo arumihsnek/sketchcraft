@@ -59,6 +59,11 @@ export class ViewportPointers {
     return this.type === "touch" && this.active.size > 0;
   }
 
+  /** Whether any pointer (of this tracker) is currently down; bimanual touch arbitration uses it. */
+  hasActive(): boolean {
+    return this.active.size > 0;
+  }
+
   /** Should the tool ignore this pointer event? (true for every finger while a two-finger gesture lasts) */
   ignore(e: Pointer): boolean {
     return e.pointerType === "touch" && this.gesture;
@@ -70,11 +75,12 @@ export class ViewportPointers {
   }
 }
 
-/** OrbitControls' touch mapping for a tool: one finger orbits or pans only with those tools, two always orbit and zoom. */
-export function touchMapping(tool: string, TOUCH: { ROTATE: number; PAN: number; DOLLY_ROTATE: number }, navigation = false) {
+/** OrbitControls' touch mapping: bimanual mode reserves one finger for orbit and two for pan/pinch;
+ * default touch keeps one finger as the tool and two for dolly/rotate. */
+export function touchMapping(tool: string, TOUCH: { ROTATE: number; PAN: number; DOLLY_PAN?: number; DOLLY_ROTATE: number }, navigation = false, bimanual = false) {
   return {
-    ONE: navigation || tool === "orbit" ? TOUCH.ROTATE : tool === "pan" ? TOUCH.PAN : (null as unknown as number),
-    TWO: TOUCH.DOLLY_ROTATE,
+    ONE: bimanual || navigation || tool === "orbit" ? TOUCH.ROTATE : tool === "pan" ? TOUCH.PAN : (null as unknown as number),
+    TWO: bimanual ? (TOUCH.DOLLY_PAN ?? TOUCH.DOLLY_ROTATE) : TOUCH.DOLLY_ROTATE,
   };
 }
 

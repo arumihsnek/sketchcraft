@@ -37,6 +37,8 @@ export interface MousePrefs {
   touchNav: boolean;
   /** show a dedicated Commands button for the optional radial menu on touch screens */
   radialMenu: boolean;
+  /** pen edits while fingers move the view, including concurrently; off keeps today's exclusive devices */
+  penTouchBimanual: boolean;
   /** 0.25 to 3, 1 is as it was */
   zoomSpeed: number;
   invertZoom: boolean;
@@ -61,6 +63,7 @@ const DEFAULTS: Omit<MousePrefs, "device"> = {
   penBarrel: "orbit",
   touchNav: false,
   radialMenu: false,
+  penTouchBimanual: false,
   zoomSpeed: 1,
   invertZoom: false,
   zoomToCursor: true,
@@ -125,6 +128,7 @@ export function cleanPrefs(v: unknown, device: WheelMode = "auto"): MousePrefs {
     penBarrel: drag("penBarrel"),
     touchNav: typeof o.touchNav === "boolean" ? o.touchNav : d.touchNav,
     radialMenu: typeof o.radialMenu === "boolean" ? o.radialMenu : d.radialMenu,
+    penTouchBimanual: typeof o.penTouchBimanual === "boolean" ? o.penTouchBimanual : d.penTouchBimanual,
     zoomSpeed: speed,
     invertZoom: typeof o.invertZoom === "boolean" ? o.invertZoom : d.invertZoom,
     zoomToCursor: typeof o.zoomToCursor === "boolean" ? o.zoomToCursor : d.zoomToCursor,
