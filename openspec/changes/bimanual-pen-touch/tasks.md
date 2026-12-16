@@ -58,3 +58,21 @@
       mapping, defaults/settings migration/locales); native WebKitGTK diagnostic/physical gate remains human.
 - [ ] Commit/push only fork feature branch; build final x86_64 AppImage via fork-only CI, verify source/SHA,
       update TESTING.md and report exact artifact/diagnostic instructions; no upstream PR/merge/stock install.
+
+
+## Refinement 2026-12-16 — configurable per-input pen actions
+
+- [x] Update OpenSpec/design/spec/test plan before implementing the refinement.
+- [ ] Add pure peninput helpers: editing-tool history/last-tool toggle, modifier/action compatibility, once-per-press
+      edge trigger, rear-signal observability store, eraser-tip action handling.
+- [ ] Barrel default last-tool toggle once per press; hover/release/proximity safe; pending operation ignored,
+      no commit/cancel; configurable undo/modifiers/none/orbit/pan/menu.
+- [ ] Rear eraser default Undo only on distinguishable signal; observe/store rear observable flag in diagnostics
+      and settings; no duplicate undo from eraser tip proximity/contact.
+- [ ] Eraser-tip action setting default None with currentTool/select/hide/eraserTool; temporary tool restoration
+      and normal Undo; no destructive hover.
+- [ ] Unified Mouse/Trackpad/Touch/Pen dialog sections, all actions independently selectable, validation/migration,
+      16 locale parity, observable hints.
+- [ ] Regressions for hover/button edge once, tip-down/up order, pending tool safety, rear undo dedupe, eraser-tip
+      actions/temporary restoration, selection+touch, no page zoom, diagnostic trace export, settings migration/locales.
+- [ ] Final commit/push fork + x86_64 AppImage build/verification/TESTING.md; physical gate pending.

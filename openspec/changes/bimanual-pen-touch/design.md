@@ -146,3 +146,30 @@ previous tool afterward (normal undo); rear button defaults none until diagnosti
 One dialog **Mouse, trackpad & pen/touch** with Mouse / Trackpad / Touch / Pen sections, no duplicate
 preferences; migrate existing `sketchcraft.mouse` and touchNav/radial/bimanual settings; validate persisted
 values; all 16 locale files; presets integrate cleanly and device-specific overrides remain inspectable.
+
+
+### Refinement 2026-12-16 — per-input pen mapping and safe trigger semantics
+
+Add pure `peninput.ts` action/history/observability helpers and extend persisted preferences:
+
+- Barrel action default `lastTool`: toggle current and last distinct editing tool exactly once per explicit
+  press edge. Keep a bounded tool history in Viewport updated on React tool changes. If a pen tip contact,
+  pending operation (`st.current.op`), plugin interaction or modal is active, ignore the toggle rather than
+  cancelling or committing geometry; the next fresh press works. Hover-only barrel reports may trigger the
+  toggle once on the rising edge (explicit press), never on movement/release/proximity. Other barrel actions:
+  undo, add (Ctrl-style), toggle (Shift-style), subtract (Ctrl+Shift-style), alt, none, orbit, pan and menu;
+  orbit/pan remain camera drag only when explicitly selected and blend with mouse right-click menu choice.
+- Rear eraser/cap action default `undo` in preference, but fires only when a distinct rear-button event is
+  observed; diagnostic overlay/settings show observed state (`barrel`, `barrelHover`, `eraserTip`, `rearEraser`,
+  `tilt`, `contactGeometry`). The trigger is once per press edge, carries no proximity/contact aliasing, and
+  never duplicates Undo for eraser-tip contact. Current distinct pointer path is button 5 with buttons bit 32
+  clear; other native signals (keyboard/Bluetooth) are recorded by diagnostics and not assumed.
+- Inverted eraser-tip actions: `none` (default; swallow all eraser-tip events, no hover/contact action),
+  `currentTool` (treat contact as a normal tip with the current tool), `select` (temporary Select interaction
+  with restoration), `hide` (existing Shift+Eraser hide semantics via event modifier, no deletion, normal undo),
+  `eraserTool` (temporary existing Eraser tool with restoration and normal undo). Temporary actions are
+  entered only on tip contact, restore previous tool after release/cancel/capture loss, and never act on
+  proximity/hover.
+- Final settings dialog title **Mouse, trackpad & pen/touch…** with explicit Mouse / Trackpad / Touch / Pen
+  sections. Validation/persistence includes mappingVersion migration (legacy saved barrel `orbit` becomes
+  `lastTool`; explicit pan/none preserved). All selectors independent per input.

@@ -102,3 +102,20 @@ New test requirements:
   duplicate prefs, accessible labels.
 - Chromium CDP tests plus native WebKitGTK physical/diagnostic gate; no claim of physical acceptance from
   Chromium or injected evdev.
+
+
+## Refinement tests (2026-12-16)
+
+- Barrel last-tool toggle: once on a press edge (pointerdown/button bit transition even while hovering), never
+  on repeated moves/release/proximity, toggles between current and last distinct editing tool; ignored safely
+  while tip contact/pending op is active with no geometry commit or cancellation side effect; fresh press works.
+- Barrel alternatives: Undo, add/toggle/subtract/alt modifiers reflected in selection semantics (no fake OS
+  key events), none, orbit/pan only when explicitly selected, menu preserves context behavior.
+- Rear eraser: default Undo preference fires only when distinct rear signal is observed, once per press, no
+  duplicate Undo from eraser-tip contact/proximity; observability flag visible in diagnostics/settings.
+- Eraser-tip actions: None default swallows eraser-tip contact with no action; Current tool behaves like tip;
+  Select temporary select restores tool; Hide hides without delete and Undo unhides; temporary Eraser erases
+  with normal Undo and restores prior tool after release/cancel/capture loss; no action on proximity/hover.
+- Unified dialog: sections Mouse / Trackpad / Touch / Pen; every per-input action selectable independently;
+  frozen legacy migration (legacy barrel orbit -> lastTool, explicit pan/none preserved); invalid values fall
+  back; 16 locale parity; accessible labels/observability text; no duplicate preference keys.

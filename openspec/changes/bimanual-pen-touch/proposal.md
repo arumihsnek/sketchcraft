@@ -62,3 +62,25 @@ pointer arbitration, or Tauri/Wry settings. Do not claim compositor cause until 
 - Chromium CDP tests are browser-level only, not digitizer/WebKitGTK proof.
 - Native WebKitGTK/Wayland physical retest remains a human gate; the deliverable includes a diagnostic and
   fixed build, not a claim of hardware acceptance.
+
+
+## Refinement 2026-12-16 — all pen actions configurable; last-tool and Undo defaults
+
+Julio refined the physical-failure requirements before implementation:
+
+- All pen inputs are independently configurable. Thumb/barrel button can **toggle the current and last
+  distinct editing tool** (recommended default for bimanual mode instead of orbit or Ctrl); Ctrl/Shift/Alt
+  modifier actions and other supported choices remain selectable everywhere semantically compatible.
+- The tool toggle fires **once per explicit button press** (even if that press is reported while hovering),
+  never from proximity alone, never on every move or release. It must not silently commit pending geometry;
+  when a tool operation/contact is active it is ignored until the next fresh press.
+- Rear eraser/cap button offers **Undo** as the preferred default **only when that button is actually
+  distinguishable**, once per press, with no duplicate undo from eraser proximity/contact. Whether the rear
+  button is observable (possibly a separate Bluetooth/keyboard signal) must be exposed by diagnostics; do
+  not assume its identity.
+- Inverted eraser-tip contact is a separate configurable input with actions: **None (safe non-destructive
+  default pending physical feedback)**, Current tool, Select, Hide (reusing existing hide semantics if
+  suitable), and temporary Eraser (optional, not mandated). Hide remains a tentative option, not forced.
+- Every input lists valid actions; no fake OS key events. Mouse, trackpad, touch and pen settings stay in one
+  persisted dialog with independent selectors. This refinement preserves the ongoing native WebKitGTK
+  diagnostic, tests, final x86_64 build and physical gate; no duplicate mission or OpenAI usage.
